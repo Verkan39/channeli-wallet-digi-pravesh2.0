@@ -1,0 +1,7 @@
+name: credential_core
+description: Shared credential and presentation formats and verification for Channel i Wallet and Digi Pravesh 2.0.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'

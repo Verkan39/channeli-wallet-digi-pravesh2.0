@@ -1,0 +1,10 @@
+/// Shared credential and presentation logic for Channel i Wallet and
+/// Digi Pravesh 2.0.
+///
+/// Import this library as the package's public API.
+library credential_core;
+
+export 'src/models/credential_envelope.dart';
+export 'src/models/disclosure.dart';
+export 'src/models/presentation.dart';
+export 'src/models/verification_outcome.dart';
