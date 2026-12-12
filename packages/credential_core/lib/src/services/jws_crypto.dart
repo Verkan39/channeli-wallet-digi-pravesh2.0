@@ -1,5 +1,9 @@
 import 'dart:typed_data';
 
+import 'dart:convert';
+
+import 'package:jose/jose.dart';
+
 /// Signs the JWS signing input with a key held by the implementing service.
 ///
 /// Implementations must return the signature bytes in the format expected by
@@ -30,4 +34,40 @@ abstract interface class JwsVerifier {
     required String algorithm,
     required Map<String, Object?> publicKeyJwk,
   });
+}
+
+/// ES256 JWS verification backed by the JOSE library.
+class JoseEs256JwsVerifier implements JwsVerifier {
+  const JoseEs256JwsVerifier();
+
+  @override
+  Future<bool> verify({
+    required Uint8List signingInput,
+    required Uint8List signature,
+    required String algorithm,
+    required Map<String, Object?> publicKeyJwk,
+  }) async {
+    if (algorithm != 'ES256' ||
+        publicKeyJwk['kty'] != 'EC' ||
+        publicKeyJwk['crv'] != 'P-256' ||
+        publicKeyJwk.containsKey('d')) {
+      return false;
+    }
+
+    try {
+      final signingInputString = ascii.decode(signingInput);
+      if (signingInputString.split('.').length != 2) return false;
+      final compact =
+          '$signingInputString.${base64Url.encode(signature).replaceAll('=', '')}';
+      final jws = JsonWebSignature.fromCompactSerialization(compact);
+      final header = jws.unverifiedPayload.protectedHeader?.toJson();
+      if (header == null || header['alg'] != algorithm) return false;
+
+      final key = JsonWebKey.fromJson(publicKeyJwk);
+      final keyStore = JsonWebKeyStore()..addKey(key);
+      return await jws.verify(keyStore);
+    } catch (_) {
+      return false;
+    }
+  }
 }

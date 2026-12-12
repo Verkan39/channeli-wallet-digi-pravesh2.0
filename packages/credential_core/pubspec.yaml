@@ -8,6 +8,7 @@ environment:
 
 dependencies:
   crypto: ^3.0.8
+  jose: ^0.3.8
 
 dev_dependencies:
   test: ^1.25.8
