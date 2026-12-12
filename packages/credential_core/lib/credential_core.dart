@@ -9,6 +9,7 @@ export 'src/models/credential_type.dart';
 export 'src/models/disclosure.dart';
 export 'src/models/presentation.dart';
 export 'src/models/verification_outcome.dart';
+export 'src/format/sd_jwt_disclosure_codec.dart';
 export 'src/services/clock.dart';
 export 'src/services/jws_crypto.dart';
 export 'src/services/secure_random_source.dart';
