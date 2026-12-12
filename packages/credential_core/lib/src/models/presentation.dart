@@ -45,7 +45,8 @@ class Presentation {
       disclosures: rawDisclosures.asMap().entries.map((entry) {
         final value = entry.value;
         if (value is! Map) {
-          throw FormatException('"disclosures[${entry.key}]" must be an object.');
+          throw FormatException(
+              '"disclosures[${entry.key}]" must be an object.');
         }
         final disclosureJson = value.map((key, value) {
           if (key is! String) {

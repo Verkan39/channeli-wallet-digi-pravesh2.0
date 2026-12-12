@@ -47,7 +47,8 @@ class VerificationOutcome {
       return const VerificationOutcome.valid();
     }
     if (rawFailure is! String) {
-      throw const FormatException('An invalid result must include a failure code.');
+      throw const FormatException(
+          'An invalid result must include a failure code.');
     }
     for (final failure in VerificationFailure.values) {
       if (failure.name == rawFailure) {

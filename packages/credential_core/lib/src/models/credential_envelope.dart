@@ -164,6 +164,8 @@ int _asInt(Object? value, String field) {
 }
 
 DateTime _dateTimeFromUnix(Object? value, String field) =>
-    DateTime.fromMillisecondsSinceEpoch(_asInt(value, field) * 1000, isUtc: true);
+    DateTime.fromMillisecondsSinceEpoch(_asInt(value, field) * 1000,
+        isUtc: true);
 
-int _unixSeconds(DateTime value) => value.toUtc().millisecondsSinceEpoch ~/ 1000;
+int _unixSeconds(DateTime value) =>
+    value.toUtc().millisecondsSinceEpoch ~/ 1000;

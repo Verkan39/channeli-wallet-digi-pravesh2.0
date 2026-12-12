@@ -31,6 +31,7 @@ analysis or tests as the package is implemented:
 
 ```sh
 dart pub get
+dart format lib test
 dart analyze
 dart test
 ```
