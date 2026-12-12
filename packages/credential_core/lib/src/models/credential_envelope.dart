@@ -2,11 +2,12 @@
 ///
 /// The JOSE signature itself is represented separately as the compact JWT
 /// string. This model covers the signed payload fields documented in the
-/// project format: issuer and validity, holder confirmation key, status-list
-/// reference, and disclosure digests.
+/// project contract: issuer, credential ID and validity, holder confirmation
+/// key, status-list reference, and disclosure digests.
 class CredentialEnvelope {
   CredentialEnvelope({
     required this.issuer,
+    required this.jti,
     required this.issuedAt,
     required this.expiresAt,
     required Map<String, Object?> holderKeyJwk,
@@ -20,6 +21,9 @@ class CredentialEnvelope {
         disclosureDigests = List.unmodifiable(disclosureDigests) {
     if (issuer.isEmpty) {
       throw ArgumentError.value(issuer, 'issuer', 'Must not be empty.');
+    }
+    if (jti.isEmpty) {
+      throw ArgumentError.value(jti, 'jti', 'Must not be empty.');
     }
     if (keyId.isEmpty) {
       throw ArgumentError.value(keyId, 'keyId', 'Must not be empty.');
@@ -62,6 +66,7 @@ class CredentialEnvelope {
   }
 
   final String issuer;
+  final String jti;
   final DateTime issuedAt;
   final DateTime expiresAt;
 
@@ -78,6 +83,7 @@ class CredentialEnvelope {
   /// Serializes the payload fields. The JOSE header is in [toJoseHeaderJson].
   Map<String, Object?> toJson() => {
         'iss': issuer,
+        'jti': jti,
         'iat': _unixSeconds(issuedAt),
         'exp': _unixSeconds(expiresAt),
         'cnf': {'jwk': holderKeyJwk},
@@ -113,6 +119,7 @@ class CredentialEnvelope {
 
     return CredentialEnvelope(
       issuer: _asString(json['iss'], 'iss'),
+      jti: _asString(json['jti'], 'jti'),
       issuedAt: _dateTimeFromUnix(json['iat'], 'iat'),
       expiresAt: _dateTimeFromUnix(json['exp'], 'exp'),
       holderKeyJwk: jwk,
