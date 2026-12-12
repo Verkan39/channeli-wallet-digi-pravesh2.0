@@ -9,6 +9,18 @@ disclosure, an SD-JWT+KB presentation, and verification outcomes. These models
 support structured JSON conversion; compact SD-JWT encoding and cryptographic
 verification are planned for later milestones.
 
+It also exposes `CredentialType` and each type's `claimNames` set for the
+Student, Faculty/Staff, and Residence claim groupings in the format document.
+These are schema mappings; they do not add a credential-type claim to the
+SD-JWT.
+
+The public API also defines `JwsSigner`, `IssuerJwsSigner`, `HolderKeySigner`,
+`JwsVerifier`, `SecureRandomSource`, and `Clock` interfaces. The wallet can
+provide a platform-backed holder signer and secure random source;
+`SystemClock` is the default system-time implementation. The issuer backend is
+Python, so it follows the same format contract with its own implementation
+rather than implementing these Dart interfaces.
+
 App UI, platform key storage, network access, and backend persistence are
 outside this package.
 

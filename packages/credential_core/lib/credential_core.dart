@@ -5,6 +5,10 @@
 library credential_core;
 
 export 'src/models/credential_envelope.dart';
+export 'src/models/credential_type.dart';
 export 'src/models/disclosure.dart';
 export 'src/models/presentation.dart';
 export 'src/models/verification_outcome.dart';
+export 'src/services/clock.dart';
+export 'src/services/jws_crypto.dart';
+export 'src/services/secure_random_source.dart';
