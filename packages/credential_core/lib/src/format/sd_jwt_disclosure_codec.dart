@@ -25,12 +25,12 @@ class EncodedDisclosure {
 
 /// Encodes, parses, and hashes individual SD-JWT disclosures.
 class SdJwtDisclosureCodec {
-  const SdJwtDisclosureCodec({required SecureRandomSource randomSource})
+  const SdJwtDisclosureCodec({SecureRandomSource? randomSource})
       : _randomSource = randomSource;
 
   static const int saltLengthBytes = 16;
 
-  final SecureRandomSource _randomSource;
+  final SecureRandomSource? _randomSource;
 
   /// Creates a disclosure with a fresh 128-bit random salt.
   Future<EncodedDisclosure> create({
@@ -39,7 +39,13 @@ class SdJwtDisclosureCodec {
     required Object? claimValue,
   }) async {
     _validateClaimName(credentialType, claimName);
-    final saltBytes = await _randomSource.nextBytes(saltLengthBytes);
+    final randomSource = _randomSource;
+    if (randomSource == null) {
+      throw StateError(
+        'A SecureRandomSource is required to create disclosures.',
+      );
+    }
+    final saltBytes = await randomSource.nextBytes(saltLengthBytes);
     if (saltBytes.length != saltLengthBytes) {
       throw StateError(
         'SecureRandomSource must return exactly $saltLengthBytes bytes.',

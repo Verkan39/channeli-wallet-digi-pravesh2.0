@@ -7,9 +7,10 @@ The package's public entry point is `lib/credential_core.dart`. It currently
 exports typed models for the SD-JWT credential envelope, an individual
 disclosure, an SD-JWT+KB presentation, and verification outcomes. These models
 support structured JSON conversion. The package also encodes individual
-SD-JWT disclosures and calculates their SHA-256 digests. Full credential and
-presentation serialization, key-binding proof generation, and verification
-are planned for later milestones.
+SD-JWT disclosures, calculates their SHA-256 digests, and serializes/parses
+bare SD-JWT compact strings. Full SD-JWT+KB presentation serialization,
+key-binding proof generation, and credential verification are planned for
+later milestones.
 
 It also exposes `CredentialType` and each type's `claimNames` set for the
 Student, Faculty/Staff, and Residence claim groupings in the format document.

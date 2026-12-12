@@ -4,7 +4,8 @@ import 'package:credential_core/credential_core.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('creates disclosures and puts only selected claims in a presentation',
+  test(
+      'creates disclosures and puts only selected claims in a presentation and SD-JWT',
       () async {
     final codec = SdJwtDisclosureCodec(
       randomSource: _SequenceRandomSource(),
@@ -28,6 +29,11 @@ void main() {
       keyBindingJwt: 'sample.holder.jwt',
     );
     final parsedPresentation = Presentation.fromJson(presentation.toJson());
+    final compactSdJwt = SdJwt(
+      issuerSignedJwt: 'sample.issuer.jwt',
+      disclosures: selected,
+    ).toCompactSerialization();
+    final parsedSdJwt = SdJwt.parse(compactSdJwt);
 
     expect(
       parsedPresentation.disclosures.map((item) => item.claimName),
@@ -46,6 +52,22 @@ void main() {
     expect(
       parsedPresentation.disclosures
           .singleWhere((item) => item.claimName == 'branch')
+          .claimValue,
+      'CSE',
+    );
+
+    expect(
+      parsedSdJwt.disclosures.map((item) => item.disclosure.claimName),
+      ['role', 'branch'],
+    );
+    expect(
+      parsedSdJwt.disclosures.map((item) => item.disclosure.claimName),
+      isNot(contains('enrolment_number')),
+    );
+    expect(
+      parsedSdJwt.disclosures
+          .singleWhere((item) => item.disclosure.claimName == 'branch')
+          .disclosure
           .claimValue,
       'CSE',
     );
