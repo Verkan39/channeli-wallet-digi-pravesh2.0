@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../format/sd_jwt_disclosure_codec.dart';
 import 'disclosure.dart';
 
@@ -50,6 +52,40 @@ class Presentation {
     );
   }
 
+  /// Parses the compact SD-JWT+KB form, preserving the exact disclosure
+  /// strings while decoding their semantic values.
+  ///
+  /// This performs structural parsing only. Signature and claim validation
+  /// belong to the verification pipeline.
+  factory Presentation.parseCompactSerialization(
+    String compactSerialization, {
+    SdJwtDisclosureCodec disclosureCodec = const SdJwtDisclosureCodec(),
+  }) {
+    final components = compactSerialization.split('~');
+    if (components.length < 2 || components.any((part) => part.isEmpty)) {
+      throw const FormatException(
+        'SD-JWT+KB serialization has missing or empty components.',
+      );
+    }
+
+    final issuerSignedJwt = components.first;
+    final keyBindingJwt = components.last;
+    _validateCompactJwt(issuerSignedJwt, 'issuer-signed JWT');
+    _validateCompactJwt(keyBindingJwt, 'Key Binding JWT');
+
+    final selectedDisclosures = components
+        .skip(1)
+        .take(components.length - 2)
+        .map(disclosureCodec.parseAndDigest)
+        .toList(growable: false);
+
+    return Presentation.fromSelectedDisclosures(
+      issuerSignedJwt: issuerSignedJwt,
+      selectedDisclosures: selectedDisclosures,
+      keyBindingJwt: keyBindingJwt,
+    );
+  }
+
   final String issuerSignedJwt;
   final List<Disclosure> disclosures;
   final List<String> encodedDisclosures;
@@ -58,6 +94,9 @@ class Presentation {
   /// Serializes the issuer JWT, selected disclosures, and Key Binding JWT as
   /// SD-JWT+KB compact serialization.
   String toCompactSerialization() {
+    if (encodedDisclosures.isEmpty) {
+      return '$issuerSignedJwt~$keyBindingJwt';
+    }
     final sdJwt = '$issuerSignedJwt~${encodedDisclosures.join('~')}~';
     return '$sdJwt$keyBindingJwt';
   }
@@ -126,5 +165,33 @@ class Presentation {
       encodedDisclosures: encodedDisclosures,
       keyBindingJwt: keyBindingJwt,
     );
+  }
+}
+
+void _validateCompactJwt(String jwt, String field) {
+  final parts = jwt.split('.');
+  if (parts.length != 3 ||
+      parts.any(
+        (part) => !_isCanonicalBase64Url(part),
+      )) {
+    throw FormatException(
+      '$field must have three non-empty Base64URL compact JWS parts.',
+    );
+  }
+}
+
+bool _isCanonicalBase64Url(String value) {
+  if (value.isEmpty ||
+      !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value) ||
+      value.length % 4 == 1) {
+    return false;
+  }
+  try {
+    final standard = value.replaceAll('-', '+').replaceAll('_', '/');
+    final padded = standard.padRight((standard.length + 3) ~/ 4 * 4, '=');
+    final decoded = base64.decode(padded);
+    return base64Url.encode(decoded).replaceAll('=', '') == value;
+  } on FormatException {
+    return false;
   }
 }
