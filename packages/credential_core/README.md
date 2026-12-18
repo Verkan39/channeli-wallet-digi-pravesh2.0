@@ -13,7 +13,11 @@ from the issuer-signed JWT and selected encoded disclosures; the presentation
 preserves those exact disclosures and serializes the compact form when given
 the Key Binding JWT. `KeyBindingJwtBuilder` creates the holder-signed proof
 with `sd_hash`, `aud`, and `iat` claims through the caller-provided device-key
-signer. Credential verification is planned for a later milestone.
+signer. The verification API now checks the issuer signature, disclosures,
+holder signature, and `sd_hash`, then checks audience, `iat` freshness, and a
+caller-supplied signed Status List before accepting a presentation. The
+verifier does not fetch or cache keys or Status Lists; the caller supplies
+trusted keys and the list's retrieval time.
 
 It also exposes `CredentialType` and each type's `claimNames` set for the
 Student, Faculty/Staff, and Residence claim groupings in the format document.

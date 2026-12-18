@@ -10,7 +10,6 @@ enum VerificationFailure {
   invalidKeyBindingProof,
   wrongAudience,
   staleProof,
-  replayed,
   expired,
   revoked,
   statusUnavailable,

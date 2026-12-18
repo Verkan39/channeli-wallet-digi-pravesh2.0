@@ -16,4 +16,8 @@ export 'src/services/clock.dart';
 export 'src/services/jws_crypto.dart';
 export 'src/services/secure_random_source.dart';
 export 'src/verification/issuer_jwt_verifier.dart';
+export 'src/verification/key_binding_jwt_verifier.dart';
+export 'src/verification/presentation_verifier.dart';
+export 'src/verification/presentation_proof_verifier.dart';
 export 'src/verification/sd_jwt_disclosure_verifier.dart';
+export 'src/verification/status_list_verifier.dart';
