@@ -1,24 +1,71 @@
+import '../format/sd_jwt_disclosure_codec.dart';
 import 'disclosure.dart';
 
 /// A parsed presentation containing an issuer JWT, selected disclosures, and
 /// the holder's key-binding JWT.
 ///
 /// [toJson] is a structured application representation. Compact SD-JWT+KB
-/// serialization is implemented by the format codec in a later milestone.
+/// serialization is available through [toCompactSerialization].
 class Presentation {
   Presentation({
     required this.issuerSignedJwt,
     required List<Disclosure> disclosures,
     required this.keyBindingJwt,
-  }) : disclosures = List.unmodifiable(disclosures);
+    List<String>? encodedDisclosures,
+  })  : disclosures = List.unmodifiable(disclosures),
+        encodedDisclosures = List.unmodifiable(
+          encodedDisclosures ??
+              disclosures
+                  .map((disclosure) =>
+                      const SdJwtDisclosureCodec().encode(disclosure).encoded)
+                  .toList(growable: false),
+        ) {
+    if (this.encodedDisclosures.length != this.disclosures.length) {
+      throw ArgumentError(
+        'The encoded disclosure count must match the disclosure count.',
+      );
+    }
+    if (issuerSignedJwt.isEmpty || keyBindingJwt.isEmpty) {
+      throw ArgumentError('Issuer JWT and Key Binding JWT must not be empty.');
+    }
+    if (this.encodedDisclosures.any((encoded) => encoded.isEmpty)) {
+      throw ArgumentError('Encoded disclosures must not be empty.');
+    }
+  }
+
+  /// Creates a presentation from the exact encoded disclosures selected by
+  /// the holder. Their original encoded strings are retained for compact
+  /// serialization and `sd_hash` calculation by the key-binding step.
+  factory Presentation.fromSelectedDisclosures({
+    required String issuerSignedJwt,
+    required Iterable<EncodedDisclosure> selectedDisclosures,
+    required String keyBindingJwt,
+  }) {
+    final selected = selectedDisclosures.toList(growable: false);
+    return Presentation(
+      issuerSignedJwt: issuerSignedJwt,
+      disclosures: selected.map((item) => item.disclosure).toList(),
+      encodedDisclosures: selected.map((item) => item.encoded).toList(),
+      keyBindingJwt: keyBindingJwt,
+    );
+  }
 
   final String issuerSignedJwt;
   final List<Disclosure> disclosures;
+  final List<String> encodedDisclosures;
   final String keyBindingJwt;
+
+  /// Serializes the issuer JWT, selected disclosures, and Key Binding JWT as
+  /// SD-JWT+KB compact serialization.
+  String toCompactSerialization() {
+    final sdJwt = '$issuerSignedJwt~${encodedDisclosures.join('~')}~';
+    return '$sdJwt$keyBindingJwt';
+  }
 
   Map<String, Object?> toJson() => {
         'issuer_signed_jwt': issuerSignedJwt,
         'disclosures': disclosures.map((item) => item.toJson()).toList(),
+        'encoded_disclosures': encodedDisclosures,
         'key_binding_jwt': keyBindingJwt,
       };
 
@@ -26,6 +73,7 @@ class Presentation {
     final issuerSignedJwt = json['issuer_signed_jwt'];
     final keyBindingJwt = json['key_binding_jwt'];
     final rawDisclosures = json['disclosures'];
+    final rawEncodedDisclosures = json['encoded_disclosures'];
     if (issuerSignedJwt is! String || issuerSignedJwt.isEmpty) {
       throw const FormatException(
         '"issuer_signed_jwt" must be a non-empty string.',
@@ -39,25 +87,43 @@ class Presentation {
     if (rawDisclosures is! List) {
       throw const FormatException('"disclosures" must be a list.');
     }
+    if (rawEncodedDisclosures != null && rawEncodedDisclosures is! List) {
+      throw const FormatException('"encoded_disclosures" must be a list.');
+    }
+
+    final disclosures = rawDisclosures.asMap().entries.map((entry) {
+      final value = entry.value;
+      if (value is! Map) {
+        throw FormatException('"disclosures[${entry.key}]" must be an object.');
+      }
+      final disclosureJson = value.map((key, value) {
+        if (key is! String) {
+          throw FormatException(
+            '"disclosures[${entry.key}]" must have string keys.',
+          );
+        }
+        return MapEntry(key, value);
+      });
+      return Disclosure.fromJson(disclosureJson);
+    }).toList(growable: false);
+
+    List<String>? encodedDisclosures;
+    if (rawEncodedDisclosures is List) {
+      encodedDisclosures = rawEncodedDisclosures.asMap().entries.map((e) {
+        final value = e.value;
+        if (value is! String || value.isEmpty) {
+          throw FormatException(
+            '"encoded_disclosures[${e.key}]" must be a non-empty string.',
+          );
+        }
+        return value;
+      }).toList(growable: false);
+    }
 
     return Presentation(
       issuerSignedJwt: issuerSignedJwt,
-      disclosures: rawDisclosures.asMap().entries.map((entry) {
-        final value = entry.value;
-        if (value is! Map) {
-          throw FormatException(
-              '"disclosures[${entry.key}]" must be an object.');
-        }
-        final disclosureJson = value.map((key, value) {
-          if (key is! String) {
-            throw FormatException(
-              '"disclosures[${entry.key}]" must have string keys.',
-            );
-          }
-          return MapEntry(key, value);
-        });
-        return Disclosure.fromJson(disclosureJson);
-      }).toList(growable: false),
+      disclosures: disclosures,
+      encodedDisclosures: encodedDisclosures,
       keyBindingJwt: keyBindingJwt,
     );
   }

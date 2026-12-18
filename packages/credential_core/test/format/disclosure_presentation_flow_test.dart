@@ -71,6 +71,22 @@ void main() {
           .claimValue,
       'CSE',
     );
+
+    final sdJwtKbPresentation = Presentation.fromSelectedDisclosures(
+      issuerSignedJwt: 'sample.issuer.jwt',
+      selectedDisclosures: selected,
+      keyBindingJwt: 'sample.holder.jwt',
+    );
+    final expectedCompact =
+        'sample.issuer.jwt~${selected[0].encoded}~${selected[1].encoded}~'
+        'sample.holder.jwt';
+
+    expect(sdJwtKbPresentation.toCompactSerialization(), expectedCompact);
+    expect(
+      Presentation.fromJson(sdJwtKbPresentation.toJson())
+          .toCompactSerialization(),
+      expectedCompact,
+    );
   });
 }
 
