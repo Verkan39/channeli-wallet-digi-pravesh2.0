@@ -6,15 +6,16 @@ const _keyBindingJwt = 'a2JoZWFkZXI.a2JwYXlsb2Fk.a2JzaWc';
 
 void main() {
   group('Presentation compact parser', () {
-    final encodedDisclosure = const SdJwtDisclosureCodec()
-        .encode(const Disclosure(
-          salt: 'c2FsdA',
-          claimName: 'role',
-          claimValue: 'Student',
-        ));
+    final encodedDisclosure =
+        const SdJwtDisclosureCodec().encode(const Disclosure(
+      salt: 'c2FsdA',
+      claimName: 'role',
+      claimValue: 'Student',
+    ));
 
     test('parses and preserves a selected disclosure', () {
-      final compact = '$_issuerJwt~${encodedDisclosure.encoded}~$_keyBindingJwt';
+      final compact =
+          '$_issuerJwt~${encodedDisclosure.encoded}~$_keyBindingJwt';
 
       final presentation = Presentation.parseCompactSerialization(compact);
 

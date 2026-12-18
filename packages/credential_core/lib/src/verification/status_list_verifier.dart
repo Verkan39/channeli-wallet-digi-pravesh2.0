@@ -131,9 +131,8 @@ class StatusListVerifier {
         now.isAfter(
           received.add(
             Duration(
-              seconds: ttl < maxOfflineAge.inSeconds
-                  ? ttl
-                  : maxOfflineAge.inSeconds,
+              seconds:
+                  ttl < maxOfflineAge.inSeconds ? ttl : maxOfflineAge.inSeconds,
             ),
           ),
         )) {

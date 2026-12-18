@@ -172,9 +172,7 @@ List<int> _decodeBase64Url(String encoded, String field) {
 }
 
 bool _isUsableHolderPublicJwk(Map<String, Object?> jwk) {
-  if (jwk['kty'] != 'EC' ||
-      jwk['crv'] != 'P-256' ||
-      jwk.containsKey('d')) {
+  if (jwk['kty'] != 'EC' || jwk['crv'] != 'P-256' || jwk.containsKey('d')) {
     return false;
   }
   try {

@@ -32,8 +32,8 @@ class PresentationVerifier {
             PresentationProofVerifier(
               issuerJwtVerifier: IssuerJwtVerifier(clock: clock),
             ),
-        statusListVerifier = statusListVerifier ??
-            StatusListVerifier(clock: clock);
+        statusListVerifier =
+            statusListVerifier ?? StatusListVerifier(clock: clock);
 
   final Clock clock;
   final KeyBindingFreshnessPolicy freshnessPolicy;
