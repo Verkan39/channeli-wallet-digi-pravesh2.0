@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:credential_core/credential_core.dart';
-import 'package:crypto/crypto.dart';
 import 'package:jose/jose.dart';
 import 'package:test/test.dart';
 
@@ -136,7 +136,7 @@ void main() {
   });
 
   test('rejects wrong audience after holder proof verification', () async {
-    final altered = _withKeyBindingClaims(
+    final altered = await _withKeyBindingClaims(
       presentation: presentation,
       key: holderPrivateKey,
       audience: 'another-verifier',
@@ -155,7 +155,7 @@ void main() {
   });
 
   test('rejects stale holder iat after proof verification', () async {
-    final altered = _withKeyBindingClaims(
+    final altered = await _withKeyBindingClaims(
       presentation: presentation,
       key: holderPrivateKey,
       audience: metadata['audience'] as String,
@@ -239,34 +239,27 @@ Future<VerificationOutcome> _verify({
       statusListRetrievedAt: retrievedAt,
     );
 
-String _withKeyBindingClaims({
+Future<String> _withKeyBindingClaims({
   required String presentation,
   required JsonWebKey key,
   required String audience,
   required DateTime issuedAt,
-}) {
+}) async {
   final parsed = Presentation.parseCompactSerialization(presentation);
-  final sdJwt = SdJwt(
+  final selected = parsed.encodedDisclosures
+      .map(const SdJwtDisclosureCodec().parseAndDigest)
+      .toList();
+  final keyBindingJwt = await KeyBindingJwtBuilder(
+    signer: _TestHolderSigner(key),
+    clock: _FixedClock(issuedAt),
+  ).build(
     issuerSignedJwt: parsed.issuerSignedJwt,
-    disclosures: parsed.encodedDisclosures
-        .map(const SdJwtDisclosureCodec().parseAndDigest)
-        .toList(),
-  );
-  final sdHash = _encodeBase64Url(sha256
-      .convert(ascii.encode(
-        sdJwt.toCompactSerialization(),
-      ))
-      .bytes);
-  final keyBindingJwt = _signedKeyBindingJwt(
-    key: key,
-    sdHash: sdHash,
+    selectedDisclosures: selected,
     audience: audience,
-    issuedAt: issuedAt,
   );
   return Presentation.fromSelectedDisclosures(
     issuerSignedJwt: parsed.issuerSignedJwt,
-    selectedDisclosures: parsed.encodedDisclosures
-        .map(const SdJwtDisclosureCodec().parseAndDigest),
+    selectedDisclosures: selected,
     keyBindingJwt: keyBindingJwt,
   ).toCompactSerialization();
 }
@@ -309,6 +302,27 @@ String _alterJwtSignature(String jwt) {
 
 String _encodeBase64Url(List<int> bytes) =>
     base64Url.encode(bytes).replaceAll('=', '');
+
+class _TestHolderSigner implements HolderKeySigner {
+  const _TestHolderSigner(this.key);
+
+  final JsonWebKey key;
+
+  @override
+  String get algorithm => 'ES256';
+
+  @override
+  Map<String, Object?> get publicKeyJwk => {
+        'kty': 'EC',
+        'crv': 'P-256',
+        'x': key.toJson()['x'] as String,
+        'y': key.toJson()['y'] as String,
+      };
+
+  @override
+  Future<Uint8List> sign(Uint8List signingInput) async =>
+      Uint8List.fromList(key.sign(signingInput, algorithm: 'ES256'));
+}
 
 String _readText(String name) =>
     File('${_vectors.path}/$name').readAsStringSync().trim();
