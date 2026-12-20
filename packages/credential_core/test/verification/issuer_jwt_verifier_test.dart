@@ -1,34 +1,17 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:credential_core/credential_core.dart';
 import 'package:jose/jose.dart';
 import 'package:test/test.dart';
 
-const _keyId = 'issuer-key-1';
-
-// RFC 7515 Appendix A.3 public/private P-256 test key. Never use for real data.
-final _privateJwk = <String, Object?>{
-  'kty': 'EC',
-  'crv': 'P-256',
-  'x': 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU',
-  'y': 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0',
-  'd': 'jpsQnnGQmL-YBIffH1136cspYG6-0iY7X1fCE9-E9LI',
-  'kid': _keyId,
-  'alg': 'ES256',
-};
-
-final _publicJwk = <String, Object?>{
-  'kty': 'EC',
-  'crv': 'P-256',
-  'x': _privateJwk['x'],
-  'y': _privateJwk['y'],
-  'kid': _keyId,
-  'alg': 'ES256',
-  'use': 'sig',
-  'key_ops': ['verify'],
-};
-
-const _testIssuedAt = 1797120000;
+final _vectors = Directory('test/vectors');
+final _publicJwk = _readVectorJson('issuer_public_jwk.json');
+final _privateJwk = _readVectorJson('device_test_private_jwk.json');
+final _metadata = _readVectorJson('metadata.json');
+final _keyId = _publicJwk['kid'] as String;
+final _testNow = DateTime.parse(_metadata['verification_time'] as String);
+final _testIssuedAt = _testNow.millisecondsSinceEpoch ~/ 1000;
 
 String _signedJwt({Map<String, Object?> claimOverrides = const {}}) {
   final key = JsonWebKey.fromJson(Map<String, dynamic>.from(_privateJwk));
@@ -59,6 +42,12 @@ String _signedJwt({Map<String, Object?> claimOverrides = const {}}) {
   return builder.build().toCompactSerialization();
 }
 
+String _readVectorText(String name) =>
+    File('${_vectors.path}/$name').readAsStringSync().trim();
+
+Map<String, Object?> _readVectorJson(String name) =>
+    (jsonDecode(_readVectorText(name)) as Map).cast<String, Object?>();
+
 class _FixedClock implements Clock {
   const _FixedClock(this.time);
 
@@ -71,22 +60,23 @@ class _FixedClock implements Clock {
 void main() {
   group('IssuerJwtVerifier', () {
     final verifier = IssuerJwtVerifier(
-      clock: _FixedClock(DateTime.utc(2026, 12, 13)),
+      clock: _FixedClock(_testNow),
     );
 
     test('returns claims only after a trusted ES256 signature verifies',
         () async {
       final result = await verifier.verify(
-        compactJwt: _signedJwt(),
+        compactJwt: _readVectorText('credential_sd_jwt.txt'),
         trustedKeys: [_publicJwk],
-        expectedIssuer: 'channel-i',
+        expectedIssuer: _metadata['issuer'] as String,
       );
 
       expect(result.isValid, isTrue);
       expect(result.verifiedJwt?.keyId, _keyId);
-      expect(result.verifiedJwt?.claims['iss'], 'channel-i');
-      expect(result.verifiedJwt?.envelope.jti, 'credential-123');
-      expect(result.verifiedJwt?.envelope.issuedAt, DateTime.utc(2026, 12, 13));
+      expect(result.verifiedJwt?.claims['iss'], _metadata['issuer']);
+      expect(result.verifiedJwt?.envelope.jti, _metadata['credential_jti']);
+      expect(result.verifiedJwt?.envelope.issuedAt,
+          _testNow.subtract(const Duration(days: 1)));
     });
 
     test('rejects a JWT whose kid is not in the supplied trusted keys',

@@ -1,0 +1,8 @@
+{
+  "issuer": "https://issuer.example",
+  "audience": "digipravesh://verifier",
+  "status_list_uri": "https://issuer.example/status/1",
+  "status_list_retrieved_at": "2026-12-20T11:59:00Z",
+  "verification_time": "2026-12-20T12:00:00Z",
+  "credential_jti": "credential-core-vector-001"
+}

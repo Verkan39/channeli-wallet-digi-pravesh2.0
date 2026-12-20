@@ -1,197 +1,320 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:credential_core/credential_core.dart';
+import 'package:crypto/crypto.dart';
 import 'package:jose/jose.dart';
 import 'package:test/test.dart';
 
-// RFC 7515 Appendix A.3 P-256 key. Test-only; never use for real credentials.
-const _privateJwk = <String, Object?>{
-  'kty': 'EC',
-  'crv': 'P-256',
-  'x': 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU',
-  'y': 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0',
-  'd': 'jpsQnnGQmL-YBIffH1136cspYG6-0iY7X1fCE9-E9LI',
-  'kid': 'fixed-test-key',
-  'alg': 'ES256',
-};
-
-const _publicJwk = <String, Object?>{
-  'kty': 'EC',
-  'crv': 'P-256',
-  'x': 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU',
-  'y': 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0',
-  'kid': 'fixed-test-key',
-  'alg': 'ES256',
-  'use': 'sig',
-  'key_ops': ['verify'],
-};
-const _holderPublicJwk = <String, Object?>{
-  'kty': 'EC',
-  'crv': 'P-256',
-  'x': 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU',
-  'y': 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0',
-};
-
-const _issuer = 'https://issuer.example';
-const _statusListUri = 'https://issuer.example/status/1';
-const _audience = 'digipravesh://verifier';
-final _now = DateTime.utc(2026, 12, 19, 12);
+final _vectors = Directory('test/vectors');
 
 void main() {
-  test('fixed-key signed presentation verifies through the public API',
-      () async {
-    final fixture = await _FixedKeyFixture.create();
+  final metadata = _readJson('metadata.json');
+  final issuerKey = _readJson('issuer_public_jwk.json');
+  final holderPrivateKey = JsonWebKey.fromJson(
+    Map<String, dynamic>.from(_readJson('device_test_private_jwk.json')),
+  );
+  final presentation = _readText('presentation_sd_jwt_kb.txt');
+  final statusList = _readText('status_list_jwt.txt');
+  final now = DateTime.parse(metadata['verification_time'] as String);
+  final retrievedAt =
+      DateTime.parse(metadata['status_list_retrieved_at'] as String);
 
-    final outcome = await fixture.verifier.verify(
-      compactPresentation: fixture.compactPresentation,
-      trustedIssuerKeys: const [_publicJwk],
-      expectedIssuer: _issuer,
-      expectedAudience: _audience,
-      compactStatusListJwt: fixture.statusListJwt,
-      statusListRetrievedAt: _now.subtract(const Duration(minutes: 1)),
+  test('published fixed-key presentation verifies through the public API',
+      () async {
+    final verifier = PresentationVerifier(clock: _FixedClock(now));
+    final outcome = await verifier.verify(
+      compactPresentation: presentation,
+      trustedIssuerKeys: [issuerKey],
+      expectedIssuer: metadata['issuer'] as String,
+      expectedAudience: metadata['audience'] as String,
+      compactStatusListJwt: statusList,
+      statusListRetrievedAt: retrievedAt,
     );
 
     expect(outcome.isValid, isTrue);
   });
 
-  test('detects tampering with the signed holder proof', () async {
-    final fixture = await _FixedKeyFixture.create();
-    final parts = fixture.compactPresentation.split('~');
+  test('published vector detects tampering with the signed holder proof',
+      () async {
+    final parts = presentation.split('~');
     final jwtParts = parts.last.split('.');
     final signature = jwtParts[2];
     jwtParts[2] = '${signature[0] == 'A' ? 'B' : 'A'}${signature.substring(1)}';
     parts[parts.length - 1] = jwtParts.join('.');
 
-    final outcome = await fixture.verifier.verify(
+    final outcome = await PresentationVerifier(clock: _FixedClock(now)).verify(
       compactPresentation: parts.join('~'),
-      trustedIssuerKeys: const [_publicJwk],
-      expectedIssuer: _issuer,
-      expectedAudience: _audience,
-      compactStatusListJwt: fixture.statusListJwt,
-      statusListRetrievedAt: _now.subtract(const Duration(minutes: 1)),
+      trustedIssuerKeys: [issuerKey],
+      expectedIssuer: metadata['issuer'] as String,
+      expectedAudience: metadata['audience'] as String,
+      compactStatusListJwt: statusList,
+      statusListRetrievedAt: retrievedAt,
     );
 
     expect(outcome.failure, VerificationFailure.invalidKeyBindingProof);
   });
-}
 
-class _FixedKeyFixture {
-  _FixedKeyFixture({
-    required this.verifier,
-    required this.compactPresentation,
-    required this.statusListJwt,
+  test('rejects a changed issuer signature before later verification stages',
+      () async {
+    final altered = _alterJwtSignature(presentation.split('~').first);
+    final outcome = await _verify(
+      compactPresentation: presentation.replaceFirst(
+        presentation.split('~').first,
+        altered,
+      ),
+      issuerKey: issuerKey,
+      metadata: metadata,
+      statusList: statusList,
+      retrievedAt: retrievedAt,
+      now: now,
+    );
+
+    expect(outcome.failure, VerificationFailure.invalidSignature);
   });
 
-  final PresentationVerifier verifier;
-  final String compactPresentation;
-  final String statusListJwt;
-
-  static Future<_FixedKeyFixture> create() async {
-    final privateKey = JsonWebKey.fromJson(
-      Map<String, dynamic>.from(_privateJwk),
-    );
-    final disclosure = const SdJwtDisclosureCodec().encode(
-      const Disclosure(
-        salt: 'fixed-disclosure-salt',
-        claimName: 'role',
-        claimValue: 'Student',
+  test('rejects a changed disclosure after issuer signature verification',
+      () async {
+    final parsed = Presentation.parseCompactSerialization(presentation);
+    final first = const SdJwtDisclosureCodec().encode(
+      Disclosure(
+        salt: parsed.disclosures.first.salt,
+        claimName: parsed.disclosures.first.claimName,
+        claimValue: 'Altered Student',
       ),
     );
-    final envelope = CredentialEnvelope(
-      issuer: _issuer,
-      jti: 'fixed-test-credential',
-      issuedAt: _now.subtract(const Duration(days: 1)),
-      expiresAt: _now.add(const Duration(days: 1)),
-      holderKeyJwk: _holderPublicJwk,
-      statusListUri: _statusListUri,
-      statusListIndex: 0,
-      disclosureDigests: [disclosure.digest],
-      keyId: 'fixed-test-key',
-    );
-    final issuerJwt = _signJwt(
-      privateKey: privateKey,
-      payload: envelope.toJson(),
-      extraProtectedHeaders: const {'kid': 'fixed-test-key'},
-    );
-    final keyBindingJwt = await KeyBindingJwtBuilder(
-      signer: _FixedHolderSigner(privateKey),
-      clock: _FixedClock(_now),
-    ).build(
-      issuerSignedJwt: issuerJwt,
-      selectedDisclosures: [disclosure],
-      audience: _audience,
-    );
-    final compactPresentation = Presentation.fromSelectedDisclosures(
-      issuerSignedJwt: issuerJwt,
-      selectedDisclosures: [disclosure],
-      keyBindingJwt: keyBindingJwt,
+    final changed = Presentation.fromSelectedDisclosures(
+      issuerSignedJwt: parsed.issuerSignedJwt,
+      selectedDisclosures: [
+        first,
+        ...parsed.encodedDisclosures.skip(1).map(
+              const SdJwtDisclosureCodec().parseAndDigest,
+            ),
+      ],
+      keyBindingJwt: parsed.keyBindingJwt,
     ).toCompactSerialization();
 
-    final compressedStatusBits = ZLibEncoder().convert([0]);
-    final statusListJwt = _signJwt(
-      privateKey: privateKey,
-      extraProtectedHeaders: const {
-        'kid': 'fixed-test-key',
+    final outcome = await _verify(
+      compactPresentation: changed,
+      issuerKey: issuerKey,
+      metadata: metadata,
+      statusList: statusList,
+      retrievedAt: retrievedAt,
+      now: now,
+    );
+
+    expect(outcome.failure, VerificationFailure.disclosureMismatch);
+  });
+
+  test('rejects a validly signed holder proof with an incorrect sd_hash',
+      () async {
+    final parsed = Presentation.parseCompactSerialization(presentation);
+    final keyBinding = _signedKeyBindingJwt(
+      key: holderPrivateKey,
+      sdHash: 'deliberately-wrong-hash',
+      audience: metadata['audience'] as String,
+      issuedAt: now,
+    );
+    final altered = Presentation.fromSelectedDisclosures(
+      issuerSignedJwt: parsed.issuerSignedJwt,
+      selectedDisclosures: parsed.encodedDisclosures.map(
+        const SdJwtDisclosureCodec().parseAndDigest,
+      ),
+      keyBindingJwt: keyBinding,
+    ).toCompactSerialization();
+
+    final outcome = await _verify(
+      compactPresentation: altered,
+      issuerKey: issuerKey,
+      metadata: metadata,
+      statusList: statusList,
+      retrievedAt: retrievedAt,
+      now: now,
+    );
+
+    expect(outcome.failure, VerificationFailure.invalidKeyBindingProof);
+  });
+
+  test('rejects wrong audience after holder proof verification', () async {
+    final altered = _withKeyBindingClaims(
+      presentation: presentation,
+      key: holderPrivateKey,
+      audience: 'another-verifier',
+      issuedAt: now,
+    );
+    final outcome = await _verify(
+      compactPresentation: altered,
+      issuerKey: issuerKey,
+      metadata: metadata,
+      statusList: statusList,
+      retrievedAt: retrievedAt,
+      now: now,
+    );
+
+    expect(outcome.failure, VerificationFailure.wrongAudience);
+  });
+
+  test('rejects stale holder iat after proof verification', () async {
+    final altered = _withKeyBindingClaims(
+      presentation: presentation,
+      key: holderPrivateKey,
+      audience: metadata['audience'] as String,
+      issuedAt: now.subtract(const Duration(seconds: 31)),
+    );
+    final outcome = await _verify(
+      compactPresentation: altered,
+      issuerKey: issuerKey,
+      metadata: metadata,
+      statusList: statusList,
+      retrievedAt: retrievedAt,
+      now: now,
+    );
+
+    expect(outcome.failure, VerificationFailure.staleProof);
+  });
+
+  test('rejects a changed Status List signature after earlier stages pass',
+      () async {
+    final outcome = await _verify(
+      compactPresentation: presentation,
+      issuerKey: issuerKey,
+      metadata: metadata,
+      statusList: _alterJwtSignature(statusList),
+      retrievedAt: retrievedAt,
+      now: now,
+    );
+
+    expect(outcome.failure, VerificationFailure.invalidSignature);
+  });
+
+  test('rejects a revoked status index after earlier stages pass', () async {
+    final revokedStatusList = _signedJwt(
+      key: holderPrivateKey,
+      header: {
+        'alg': 'ES256',
+        'kid': issuerKey['kid'],
         'typ': 'statuslist+jwt',
       },
-      payload: {
-        'iss': _issuer,
-        'sub': _statusListUri,
+      claims: {
+        'iss': metadata['issuer'],
+        'sub': metadata['status_list_uri'],
         'iat':
-            _now.subtract(const Duration(minutes: 10)).millisecondsSinceEpoch ~/
+            now.subtract(const Duration(minutes: 10)).millisecondsSinceEpoch ~/
                 1000,
-        'exp': _now.add(const Duration(days: 1)).millisecondsSinceEpoch ~/ 1000,
+        'exp': now.add(const Duration(days: 1)).millisecondsSinceEpoch ~/ 1000,
         'ttl': 86400,
         'status_list': {
           'bits': 1,
-          'lst': _encodeBase64Url(compressedStatusBits),
+          'lst': _encodeBase64Url(ZLibEncoder().convert([1])),
         },
       },
     );
-    final clock = _FixedClock(_now);
-
-    return _FixedKeyFixture(
-      compactPresentation: compactPresentation,
-      statusListJwt: statusListJwt,
-      verifier: PresentationVerifier(clock: clock),
+    final outcome = await _verify(
+      compactPresentation: presentation,
+      issuerKey: issuerKey,
+      metadata: metadata,
+      statusList: revokedStatusList,
+      retrievedAt: retrievedAt,
+      now: now,
     );
-  }
+
+    expect(outcome.failure, VerificationFailure.revoked);
+  });
 }
 
-String _signJwt({
-  required JsonWebKey privateKey,
-  required Map<String, Object?> payload,
-  required Map<String, Object?> extraProtectedHeaders,
+Future<VerificationOutcome> _verify({
+  required String compactPresentation,
+  required Map<String, Object?> issuerKey,
+  required Map<String, Object?> metadata,
+  required String statusList,
+  required DateTime retrievedAt,
+  required DateTime now,
+}) =>
+    PresentationVerifier(clock: _FixedClock(now)).verify(
+      compactPresentation: compactPresentation,
+      trustedIssuerKeys: [issuerKey],
+      expectedIssuer: metadata['issuer'] as String,
+      expectedAudience: metadata['audience'] as String,
+      compactStatusListJwt: statusList,
+      statusListRetrievedAt: retrievedAt,
+    );
+
+String _withKeyBindingClaims({
+  required String presentation,
+  required JsonWebKey key,
+  required String audience,
+  required DateTime issuedAt,
 }) {
-  final builder = JsonWebSignatureBuilder()..jsonContent = payload;
-  for (final entry in extraProtectedHeaders.entries) {
+  final parsed = Presentation.parseCompactSerialization(presentation);
+  final sdJwt = SdJwt(
+    issuerSignedJwt: parsed.issuerSignedJwt,
+    disclosures: parsed.encodedDisclosures
+        .map(const SdJwtDisclosureCodec().parseAndDigest)
+        .toList(),
+  );
+  final sdHash = _encodeBase64Url(sha256
+      .convert(ascii.encode(
+        sdJwt.toCompactSerialization(),
+      ))
+      .bytes);
+  final keyBindingJwt = _signedKeyBindingJwt(
+    key: key,
+    sdHash: sdHash,
+    audience: audience,
+    issuedAt: issuedAt,
+  );
+  return Presentation.fromSelectedDisclosures(
+    issuerSignedJwt: parsed.issuerSignedJwt,
+    selectedDisclosures: parsed.encodedDisclosures
+        .map(const SdJwtDisclosureCodec().parseAndDigest),
+    keyBindingJwt: keyBindingJwt,
+  ).toCompactSerialization();
+}
+
+String _signedKeyBindingJwt({
+  required JsonWebKey key,
+  required String sdHash,
+  required String audience,
+  required DateTime issuedAt,
+}) =>
+    _signedJwt(
+      key: key,
+      header: {'typ': 'kb+jwt', 'alg': 'ES256'},
+      claims: {
+        'sd_hash': sdHash,
+        'aud': audience,
+        'iat': issuedAt.millisecondsSinceEpoch ~/ 1000,
+      },
+    );
+
+String _signedJwt({
+  required JsonWebKey key,
+  required Map<String, Object?> header,
+  required Map<String, Object?> claims,
+}) {
+  final builder = JsonWebSignatureBuilder()..jsonContent = claims;
+  for (final entry in header.entries) {
     builder.setProtectedHeader(entry.key, entry.value);
   }
-  builder.addRecipient(privateKey, algorithm: 'ES256');
+  builder.addRecipient(key, algorithm: 'ES256');
   return builder.build().toCompactSerialization();
+}
+
+String _alterJwtSignature(String jwt) {
+  final parts = jwt.split('.');
+  final signature = parts[2];
+  parts[2] = '${signature[0] == 'A' ? 'B' : 'A'}${signature.substring(1)}';
+  return parts.join('.');
 }
 
 String _encodeBase64Url(List<int> bytes) =>
     base64Url.encode(bytes).replaceAll('=', '');
 
-class _FixedHolderSigner implements HolderKeySigner {
-  const _FixedHolderSigner(this.privateKey);
+String _readText(String name) =>
+    File('${_vectors.path}/$name').readAsStringSync().trim();
 
-  final JsonWebKey privateKey;
-
-  @override
-  String get algorithm => 'ES256';
-
-  @override
-  Map<String, Object?> get publicKeyJwk => _publicJwk;
-
-  @override
-  Future<Uint8List> sign(Uint8List signingInput) async => Uint8List.fromList(
-        privateKey.sign(signingInput, algorithm: 'ES256'),
-      );
-}
+Map<String, Object?> _readJson(String name) =>
+    (jsonDecode(_readText(name)) as Map).cast<String, Object?>();
 
 class _FixedClock implements Clock {
   const _FixedClock(this.value);

@@ -10,18 +10,12 @@ import 'package:test/test.dart';
 const _issuer = 'https://issuer.example';
 const _statusListUri = 'https://issuer.example/status/1';
 const _audience = 'digipravesh://verifier';
-const _keyId = 'issuer-key';
-final _now = DateTime.utc(2026, 12, 19, 12);
+final _vectors = Directory('test/vectors');
+final _metadata = _readVectorJson('metadata.json');
+final _keyId = (_readVectorJson('issuer_public_jwk.json'))['kid'] as String;
+final _now = DateTime.parse(_metadata['verification_time'] as String);
 final _signature = Uint8List.fromList(List<int>.generate(64, (i) => i + 1));
-final _publicJwk = <String, Object?>{
-  'kid': _keyId,
-  'kty': 'EC',
-  'crv': 'P-256',
-  'alg': 'ES256',
-  'use': 'sig',
-  'x': _encodeBase64Url(List<int>.filled(32, 1)),
-  'y': _encodeBase64Url(List<int>.filled(32, 2)),
-};
+final _publicJwk = _readVectorJson('issuer_public_jwk.json');
 
 void main() {
   test('accepts a valid presentation after all verification stages', () async {
@@ -334,6 +328,24 @@ class _Fixture {
     DateTime? statusListRetrievedAt,
     int? failSignatureCall,
   }) async {
+    final usePublishedVector = issuerAlgorithm == 'ES256' &&
+        credentialIssuedAt == null &&
+        credentialExpiresAt == null &&
+        includeDisclosureDigest &&
+        proofIssuedAt == null &&
+        proofAudience == null &&
+        sdHashOverride == null &&
+        !revoked;
+    if (usePublishedVector) {
+      return _Fixture(
+        compactPresentation: _readVectorText('presentation_sd_jwt_kb.txt'),
+        statusListJwt: _readVectorText('status_list_jwt.txt'),
+        statusListRetrievedAt: statusListRetrievedAt ??
+            DateTime.parse(_metadata['status_list_retrieved_at'] as String),
+        jwsVerifier: _FakeJwsVerifier(failAtCall: failSignatureCall),
+      );
+    }
+
     final issuerIat =
         credentialIssuedAt ?? _now.subtract(const Duration(days: 1));
     final issuerExp = credentialExpiresAt ?? _now.add(const Duration(days: 1));
@@ -471,6 +483,12 @@ String _sdHash(String compactSdJwt) => _encodeBase64Url(
 
 String _encodeBase64Url(List<int> bytes) =>
     base64Url.encode(bytes).replaceAll('=', '');
+
+String _readVectorText(String name) =>
+    File('${_vectors.path}/$name').readAsStringSync().trim();
+
+Map<String, Object?> _readVectorJson(String name) =>
+    (jsonDecode(_readVectorText(name)) as Map).cast<String, Object?>();
 
 Map<String, Object?> _exportPublicJwk(JsonWebKey key) {
   final jwk = Map<String, Object?>.from(key.toJson())

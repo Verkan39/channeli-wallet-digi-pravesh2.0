@@ -1,47 +1,20 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:credential_core/credential_core.dart';
-import 'package:crypto/crypto.dart';
 import 'package:jose/jose.dart';
 import 'package:test/test.dart';
+
+final _vectors = Directory('test/vectors');
 
 void main() {
   test('rejects a valid holder proof when cnf.jwk is a different key',
       () async {
-    final holderSigningKey = JsonWebKey.generate('ES256');
-    final otherKey = JsonWebKey.generate('ES256');
-    final correctHolderPublicJwk = _publicJwk(holderSigningKey);
-    final mismatchedHolderPublicJwk = _publicJwk(otherKey);
-    final disclosure = const SdJwtDisclosureCodec().encode(
-      const Disclosure(
-        salt: 'test-salt',
-        claimName: 'role',
-        claimValue: 'Student',
-      ),
+    final presentation = Presentation.parseCompactSerialization(
+      _readVectorText('presentation_sd_jwt_kb.txt'),
     );
-    final sdJwt = SdJwt(
-      issuerSignedJwt: 'aGVhZGVy.cGF5bG9hZA.c2ln',
-      disclosures: [disclosure],
-    );
-    final sdHash = base64Url
-        .encode(
-          sha256.convert(ascii.encode(sdJwt.toCompactSerialization())).bytes,
-        )
-        .replaceAll('=', '');
-    final keyBindingBuilder = JsonWebSignatureBuilder()
-      ..setProtectedHeader('typ', 'kb+jwt')
-      ..setProtectedHeader('alg', 'ES256')
-      ..jsonContent = {
-        'sd_hash': sdHash,
-        'aud': 'digipravesh://verifier',
-        'iat': DateTime.utc(2026, 12, 19, 12).millisecondsSinceEpoch ~/ 1000,
-      }
-      ..addRecipient(holderSigningKey, algorithm: 'ES256');
-    final presentation = Presentation.fromSelectedDisclosures(
-      issuerSignedJwt: sdJwt.issuerSignedJwt,
-      selectedDisclosures: [disclosure],
-      keyBindingJwt: keyBindingBuilder.build().toCompactSerialization(),
-    );
+    final correctHolderPublicJwk = _readVectorJson('device_public_jwk.json');
+    final mismatchedHolderPublicJwk = _publicJwk(JsonWebKey.generate('ES256'));
     const verifier = KeyBindingJwtVerifier();
 
     final correctKeyResult = await verifier.verify(
@@ -60,6 +33,12 @@ void main() {
     );
   });
 }
+
+String _readVectorText(String name) =>
+    File('${_vectors.path}/$name').readAsStringSync().trim();
+
+Map<String, Object?> _readVectorJson(String name) =>
+    (jsonDecode(_readVectorText(name)) as Map).cast<String, Object?>();
 
 Map<String, Object?> _publicJwk(JsonWebKey key) {
   final jwk = Map<String, Object?>.from(key.toJson())..remove('d');
