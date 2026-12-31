@@ -1,0 +1,79 @@
+# Local development stack.
+#
+#   docker compose up -d db redis   # services only; run Django with uv
+#   docker compose up -d            # everything in containers
+#
+# Development signing keys are mounted read-only from LOCAL_SIGNING_KEY_DIR on
+# the host (default ~/.config/channel-i-issuer) and never copied into images.
+
+x-app: &app
+  build:
+    context: .
+    args:
+      APP_UID: ${APP_UID:-1000}
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DATABASE_URL: postgres://ciw:ciw@db:5432/ciw
+    REDIS_URL: redis://redis:6379/0
+    LOCAL_SIGNING_KEY_DIR: /run/secrets/issuer-keys
+  volumes:
+    - ${LOCAL_SIGNING_KEY_DIR:-~/.config/channel-i-issuer}:/run/secrets/issuer-keys:ro
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ciw
+      POSTGRES_USER: ciw
+      POSTGRES_PASSWORD: ciw
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ciw -d ciw"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  web:
+    <<: *app
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    <<: *app
+    command: ["celery", "-A", "config", "worker", "--loglevel=info"]
+
+  beat:
+    <<: *app
+    # The app code directory is read-only to the non-root user; keep beat's
+    # schedule state in /tmp.
+    command:
+      ["celery", "-A", "config", "beat", "--loglevel=info",
+       "--schedule", "/tmp/celerybeat-schedule"]
+
+volumes:
+  pgdata:
