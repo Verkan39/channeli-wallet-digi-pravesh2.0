@@ -56,6 +56,35 @@ void main() {
       );
     });
 
+    test('rejects a claim value that breaks its value rule', () async {
+      final codec = SdJwtDisclosureCodec(
+        randomSource: _SequenceRandomSource(),
+      );
+
+      await expectLater(
+        codec.create(
+          credentialType: CredentialType.student,
+          claimName: 'current_year',
+          claimValue: '3',
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('createAll rejects the whole set when any value is invalid', () async {
+      final random = _CountingRandomSource();
+      final codec = SdJwtDisclosureCodec(randomSource: random);
+
+      await expectLater(
+        codec.createAll(
+          claims: const {'branch': 'CSE', 'current_year': 0},
+          credentialType: CredentialType.student,
+        ),
+        throwsArgumentError,
+      );
+      expect(random.calls, 0);
+    });
+
     test('rejects a random source that returns fewer than 128 bits', () async {
       final codec = SdJwtDisclosureCodec(randomSource: _ShortRandomSource());
 
@@ -150,6 +179,16 @@ class _SequenceRandomSource implements SecureRandomSource {
     return Uint8List.fromList(
       List<int>.generate(length, (index) => (start + index) % 256),
     );
+  }
+}
+
+class _CountingRandomSource implements SecureRandomSource {
+  var calls = 0;
+
+  @override
+  Future<Uint8List> nextBytes(int length) async {
+    calls++;
+    return Uint8List(length);
   }
 }
 

@@ -1,9 +1,8 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:credential_core/credential_core.dart';
 import 'package:jose/jose.dart';
 import 'package:test/test.dart';
+
+import '../support/test_vectors.dart';
 
 // RFC 7515 Appendix A.3 test key. The expected thumbprint was computed
 // independently with Python's hashlib over the RFC 7638 canonical form
@@ -21,13 +20,18 @@ void main() {
       );
     });
 
-    test('matches for the published issuer vector key', () {
-      final jwk = (jsonDecode(
-        File('test/vectors/issuer_public_jwk.json').readAsStringSync(),
-      ) as Map)
-          .cast<String, Object?>();
+    test('matches the published issuer key and equals its kid', () {
+      final jwk = readVectorJson('keys/issuer_public_jwk.json');
 
       expect(jwkThumbprint(jwk), _expectedThumbprint);
+      expect(jwk['kid'], _expectedThumbprint);
+    });
+
+    test('gives the published device key a different thumbprint', () {
+      expect(
+        jwkThumbprint(readVectorJson('keys/device_public_jwk.json')),
+        isNot(_expectedThumbprint),
+      );
     });
 
     test('ignores non-required members such as kid, alg, and use', () {

@@ -1,19 +1,21 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:credential_core/credential_core.dart';
 import 'package:test/test.dart';
 
-final _vectors = Directory('test/vectors');
-final _credentialJwt = _readVectorText('credential_sd_jwt.txt');
-final _encodedDisclosures =
-    (jsonDecode(_readVectorText('disclosures.json')) as List)
-        .cast<Map<String, Object?>>();
+import '../support/test_vectors.dart';
+
+final _credentialJwt =
+    readVectorText('valid/credential_student.txt').split('~').first;
+final _encodedDisclosures = readVectorJsonList('valid/disclosures_student.json')
+    .cast<Map<String, Object?>>();
 final _codec = const SdJwtDisclosureCodec();
-final _role =
-    _codec.parseAndDigest(_encodedDisclosures[0]['encoded'] as String);
-final _department =
-    _codec.parseAndDigest(_encodedDisclosures[1]['encoded'] as String);
+final _role = _disclosureFor('role');
+final _department = _disclosureFor('department');
+
+EncodedDisclosure _disclosureFor(String claimName) => _codec.parseAndDigest(
+      _encodedDisclosures.singleWhere(
+        (item) => item['claim'] == claimName,
+      )['encoded'] as String,
+    );
 
 void main() {
   group('SdJwtDisclosureVerifier', () {
@@ -83,6 +85,3 @@ void main() {
     });
   });
 }
-
-String _readVectorText(String name) =>
-    File('${_vectors.path}/$name').readAsStringSync().trim();

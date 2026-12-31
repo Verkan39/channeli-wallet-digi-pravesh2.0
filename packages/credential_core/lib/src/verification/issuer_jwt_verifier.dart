@@ -77,6 +77,9 @@ class IssuerJwtVerifier {
         VerificationFailure.unsupportedAlgorithm,
       );
     }
+    if (parsed.protectedHeader['typ'] != credentialJwtType) {
+      return IssuerJwtVerificationResult.invalid(VerificationFailure.malformed);
+    }
     final keyId = parsed.protectedHeader['kid'];
     if (keyId is! String || keyId.isEmpty) {
       return IssuerJwtVerificationResult.invalid(VerificationFailure.malformed);

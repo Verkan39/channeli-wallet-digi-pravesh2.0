@@ -33,12 +33,15 @@ class SdJwtDisclosureCodec {
   final SecureRandomSource? _randomSource;
 
   /// Creates a disclosure with a fresh 128-bit random salt.
+  ///
+  /// Throws [ArgumentError] when the claim is not documented for
+  /// [credentialType] or its value breaks the claim's value rule.
   Future<EncodedDisclosure> create({
     required CredentialType credentialType,
     required String claimName,
     required Object? claimValue,
   }) async {
-    _validateClaimName(credentialType, claimName);
+    credentialType.validateClaimValue(claimName, claimValue);
     final randomSource = _randomSource;
     if (randomSource == null) {
       throw StateError(
@@ -65,8 +68,10 @@ class SdJwtDisclosureCodec {
     required Map<String, Object?> claims,
     required CredentialType credentialType,
   }) async {
-    for (final claimName in claims.keys) {
-      _validateClaimName(credentialType, claimName);
+    // Validate every claim before drawing any randomness, so a bad claim
+    // never leaves a partially created set.
+    for (final entry in claims.entries) {
+      credentialType.validateClaimValue(entry.key, entry.value);
     }
     final disclosures = <EncodedDisclosure>[];
     for (final entry in claims.entries) {
@@ -147,16 +152,6 @@ class SdJwtDisclosureCodec {
         encoded: encodedDisclosure,
         digest: digestEncoded(encodedDisclosure),
       );
-}
-
-void _validateClaimName(CredentialType credentialType, String claimName) {
-  if (!credentialType.claimNames.contains(claimName)) {
-    throw ArgumentError.value(
-      claimName,
-      'claimName',
-      'Not a documented claim for ${credentialType.name}.',
-    );
-  }
 }
 
 /// Selects the disclosures approved for a presentation, preserving their

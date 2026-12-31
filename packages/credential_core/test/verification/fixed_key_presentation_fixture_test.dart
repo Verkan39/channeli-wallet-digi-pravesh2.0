@@ -6,16 +6,19 @@ import 'package:credential_core/credential_core.dart';
 import 'package:jose/jose.dart';
 import 'package:test/test.dart';
 
-final _vectors = Directory('test/vectors');
+import '../support/test_vectors.dart';
 
 void main() {
-  final metadata = _readJson('metadata.json');
-  final issuerKey = _readJson('issuer_public_jwk.json');
-  final holderPrivateKey = JsonWebKey.fromJson(
-    Map<String, dynamic>.from(_readJson('device_test_private_jwk.json')),
+  final metadata = readVectorJson('metadata.json');
+  final issuerKey = readVectorJson('keys/issuer_public_jwk.json');
+  final holderPrivateKey = _signingKey(
+    readVectorJson('keys/device_test_private_jwk.json'),
   );
-  final presentation = _readText('presentation_sd_jwt_kb.txt');
-  final statusList = _readText('status_list_jwt.txt');
+  final issuerPrivateKey = _signingKey(
+    readVectorJson('keys/issuer_test_private_jwk.json'),
+  );
+  final presentation = readVectorText('valid/presentation_student_full.txt');
+  final statusList = readVectorText('valid/status_list.txt');
   final now = DateTime.parse(metadata['verification_time'] as String);
   final retrievedAt =
       DateTime.parse(metadata['status_list_retrieved_at'] as String);
@@ -189,7 +192,7 @@ void main() {
 
   test('rejects a revoked status index after earlier stages pass', () async {
     final revokedStatusList = _signedJwt(
-      key: holderPrivateKey,
+      key: issuerPrivateKey,
       header: {
         'alg': 'ES256',
         'kid': issuerKey['kid'],
@@ -201,7 +204,6 @@ void main() {
         'iat':
             now.subtract(const Duration(minutes: 10)).millisecondsSinceEpoch ~/
                 1000,
-        'exp': now.add(const Duration(days: 1)).millisecondsSinceEpoch ~/ 1000,
         'ttl': 86400,
         'status_list': {
           'bits': 1,
@@ -324,11 +326,10 @@ class _TestHolderSigner implements HolderKeySigner {
       Uint8List.fromList(key.sign(signingInput, algorithm: 'ES256'));
 }
 
-String _readText(String name) =>
-    File('${_vectors.path}/$name').readAsStringSync().trim();
-
-Map<String, Object?> _readJson(String name) =>
-    (jsonDecode(_readText(name)) as Map).cast<String, Object?>();
+JsonWebKey _signingKey(Map<String, Object?> jwk) => JsonWebKey.fromJson({
+      for (final entry in jwk.entries)
+        if (entry.key != 'kid') entry.key: entry.value,
+    });
 
 class _FixedClock implements Clock {
   const _FixedClock(this.value);

@@ -48,6 +48,7 @@ void main() {
       expect(envelope.toJoseHeaderJson(), {
         'alg': 'ES256',
         'kid': 'issuer-key-1',
+        'typ': 'ciw+sd-jwt',
       });
     });
 

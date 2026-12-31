@@ -1,3 +1,10 @@
+/// The JOSE `typ` header value required on every issuer-signed credential JWT.
+///
+/// Explicit typing (RFC 8725) stops another JWT signed by the issuer key, such
+/// as a Status List token, from being accepted as a credential. The value
+/// follows RFC 9901's `<application>+sd-jwt` pattern for Channel i Wallet.
+const String credentialJwtType = 'ciw+sd-jwt';
+
 /// The payload fields and signing key identifier for an issuer-signed SD-JWT.
 ///
 /// The JOSE signature itself is represented separately as the compact JWT
@@ -98,6 +105,7 @@ class CredentialEnvelope {
   Map<String, Object?> toJoseHeaderJson() => {
         'alg': signingAlgorithm,
         'kid': keyId,
+        'typ': credentialJwtType,
       };
 
   factory CredentialEnvelope.fromJson(

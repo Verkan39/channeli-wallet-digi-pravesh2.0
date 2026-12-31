@@ -1,33 +1,36 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:credential_core/credential_core.dart';
 import 'package:jose/jose.dart';
 import 'package:test/test.dart';
 
-final _vectors = Directory('test/vectors');
-final _publicJwk = _readVectorJson('issuer_public_jwk.json');
-final _privateJwk = _readVectorJson('device_test_private_jwk.json');
-final _metadata = _readVectorJson('metadata.json');
+import '../support/test_vectors.dart';
+
+final _publicJwk = readVectorJson('keys/issuer_public_jwk.json');
+final _issuerPrivateJwk = readVectorJson('keys/issuer_test_private_jwk.json');
+final _devicePublicJwk = readVectorJson('keys/device_public_jwk.json');
+final _devicePrivateJwk = readVectorJson('keys/device_test_private_jwk.json');
+final _metadata = readVectorJson('metadata.json');
 final _keyId = _publicJwk['kid'] as String;
 final _testNow = DateTime.parse(_metadata['verification_time'] as String);
 final _testIssuedAt = _testNow.millisecondsSinceEpoch ~/ 1000;
 
-String _signedJwt({Map<String, Object?> claimOverrides = const {}}) {
-  final key = JsonWebKey.fromJson(Map<String, dynamic>.from(_privateJwk));
+String _signedJwt({
+  Map<String, Object?> claimOverrides = const {},
+  Map<String, Object?> headerOverrides = const {},
+  bool omitTyp = false,
+  Map<String, Object?>? signingJwk,
+}) {
+  final key = JsonWebKey.fromJson({
+    for (final entry in (signingJwk ?? _issuerPrivateJwk).entries)
+      if (entry.key != 'kid') entry.key: entry.value,
+  });
   final claims = <String, Object?>{
     'iss': 'channel-i',
     'jti': 'credential-123',
     'iat': _testIssuedAt,
     'exp': _testIssuedAt + 86400,
-    'cnf': {
-      'jwk': {
-        'kty': 'EC',
-        'crv': 'P-256',
-        'x': _privateJwk['x'],
-        'y': _privateJwk['y'],
-      }
-    },
+    'cnf': {'jwk': _devicePublicJwk},
     'status': {
       'status_list': {'uri': 'https://issuer.example/status', 'idx': 12}
     },
@@ -35,18 +38,18 @@ String _signedJwt({Map<String, Object?> claimOverrides = const {}}) {
     '_sd': <String>[],
     ...claimOverrides,
   };
-  final builder = JsonWebSignatureBuilder()
-    ..jsonContent = claims
-    ..setProtectedHeader('kid', _keyId)
-    ..addRecipient(key, algorithm: 'ES256');
+  final header = <String, Object?>{
+    'kid': _keyId,
+    if (!omitTyp) 'typ': credentialJwtType,
+    ...headerOverrides,
+  };
+  final builder = JsonWebSignatureBuilder()..jsonContent = claims;
+  for (final entry in header.entries) {
+    builder.setProtectedHeader(entry.key, entry.value);
+  }
+  builder.addRecipient(key, algorithm: 'ES256');
   return builder.build().toCompactSerialization();
 }
-
-String _readVectorText(String name) =>
-    File('${_vectors.path}/$name').readAsStringSync().trim();
-
-Map<String, Object?> _readVectorJson(String name) =>
-    (jsonDecode(_readVectorText(name)) as Map).cast<String, Object?>();
 
 class _FixedClock implements Clock {
   const _FixedClock(this.time);
@@ -65,18 +68,73 @@ void main() {
 
     test('returns claims only after a trusted ES256 signature verifies',
         () async {
+      final student = (_metadata['credentials'] as List)
+          .cast<Map<String, Object?>>()
+          .singleWhere((item) => item['credential_type'] == 'student');
       final result = await verifier.verify(
-        compactJwt: _readVectorText('credential_sd_jwt.txt'),
+        compactJwt: readVectorText(student['file'] as String).split('~').first,
         trustedKeys: [_publicJwk],
         expectedIssuer: _metadata['issuer'] as String,
       );
 
       expect(result.isValid, isTrue);
       expect(result.verifiedJwt?.keyId, _keyId);
+      expect(result.verifiedJwt?.protectedHeader['typ'], credentialJwtType);
       expect(result.verifiedJwt?.claims['iss'], _metadata['issuer']);
-      expect(result.verifiedJwt?.envelope.jti, _metadata['credential_jti']);
+      expect(result.verifiedJwt?.envelope.jti, student['jti']);
       expect(result.verifiedJwt?.envelope.issuedAt,
           _testNow.subtract(const Duration(days: 1)));
+      expect(
+        jwkThumbprint(result.verifiedJwt!.envelope.holderKeyJwk),
+        jwkThumbprint(_devicePublicJwk),
+      );
+    });
+
+    test('rejects an issuer JWT without a typ header', () async {
+      final result = await verifier.verify(
+        compactJwt: _signedJwt(omitTyp: true),
+        trustedKeys: [_publicJwk],
+        expectedIssuer: 'channel-i',
+      );
+
+      expect(result.outcome.failure, VerificationFailure.malformed);
+    });
+
+    test('rejects other JWT types signed by the issuer key', () async {
+      for (final typ in ['JWT', 'statuslist+jwt', 'kb+jwt', 'dc+sd-jwt']) {
+        final result = await verifier.verify(
+          compactJwt: _signedJwt(headerOverrides: {'typ': typ}),
+          trustedKeys: [_publicJwk],
+          expectedIssuer: 'channel-i',
+        );
+
+        expect(result.outcome.failure, VerificationFailure.malformed,
+            reason: typ);
+      }
+    });
+
+    test('rejects a credential signed by the device key under the issuer kid',
+        () async {
+      final result = await verifier.verify(
+        compactJwt: _signedJwt(signingJwk: _devicePrivateJwk),
+        trustedKeys: [_publicJwk],
+        expectedIssuer: 'channel-i',
+      );
+
+      expect(result.outcome.failure, VerificationFailure.invalidSignature);
+    });
+
+    test('rejects an issuer signature checked against the device key',
+        () async {
+      final result = await verifier.verify(
+        compactJwt: _signedJwt(),
+        trustedKeys: [
+          {..._devicePublicJwk, 'kid': _keyId}
+        ],
+        expectedIssuer: 'channel-i',
+      );
+
+      expect(result.outcome.failure, VerificationFailure.invalidSignature);
     });
 
     test('rejects a JWT whose kid is not in the supplied trusted keys',
@@ -108,6 +166,7 @@ void main() {
       final header = <String, Object?>{
         'alg': 'ES384',
         'kid': _keyId,
+        'typ': credentialJwtType,
       };
       final changedHeader =
           base64Url.encode(utf8.encode(jsonEncode(header))).replaceAll('=', '');

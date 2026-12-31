@@ -26,6 +26,83 @@ void main() {
       });
     });
 
+    test('accepts values that follow each documented value rule', () {
+      final photoHash = 'A' * 43;
+      expect(
+        () {
+          CredentialType.student.validateClaimValue('role', 'Student');
+          CredentialType.student.validateClaimValue('current_year', 1);
+          CredentialType.student.validateClaimValue('current_year', 6);
+          CredentialType.student.validateClaimValue('enrolment_number', '0042');
+          CredentialType.student.validateClaimValue('photo_hash', photoHash);
+          CredentialType.facultyStaff
+              .validateClaimValue('role', 'FacultyMember');
+          CredentialType.facultyStaff.validateClaimValue(
+            'role',
+            'NonTeachingStaff',
+          );
+          CredentialType.residence.validateClaimValue('room_number', 'A-101');
+        },
+        returnsNormally,
+      );
+    });
+
+    test('rejects roles that do not belong to the credential type', () {
+      expect(
+        () => CredentialType.student.validateClaimValue('role', 'Faculty'),
+        throwsArgumentError,
+      );
+      expect(
+        () => CredentialType.facultyStaff.validateClaimValue('role', 'Student'),
+        throwsArgumentError,
+      );
+    });
+
+    test('requires current_year to be an integer from 1 to 6', () {
+      for (final value in <Object?>['3', 0, 7, 2.5, null]) {
+        expect(
+          () =>
+              CredentialType.student.validateClaimValue('current_year', value),
+          throwsArgumentError,
+          reason: '$value',
+        );
+      }
+    });
+
+    test('requires photo_hash to be a Base64URL SHA-256 digest', () {
+      for (final value in <Object?>[
+        'A' * 42,
+        'A' * 44,
+        '${'A' * 42}+',
+        '${'A' * 42}=',
+        42,
+      ]) {
+        expect(
+          () => CredentialType.student.validateClaimValue('photo_hash', value),
+          throwsArgumentError,
+          reason: '$value',
+        );
+      }
+    });
+
+    test('requires other claims to be non-empty strings', () {
+      for (final value in <Object?>['', '   ', 42, null]) {
+        expect(
+          () =>
+              CredentialType.residence.validateClaimValue('hostel_name', value),
+          throwsArgumentError,
+          reason: '$value',
+        );
+      }
+    });
+
+    test('rejects claims outside the credential type', () {
+      expect(
+        () => CredentialType.residence.validateClaimValue('role', 'Student'),
+        throwsArgumentError,
+      );
+    });
+
     test('parses a representative disclosure for every documented claim', () {
       for (final credentialType in CredentialType.values) {
         for (final claimName in credentialType.claimNames) {

@@ -7,15 +7,16 @@ import 'package:crypto/crypto.dart';
 import 'package:jose/jose.dart';
 import 'package:test/test.dart';
 
+import '../support/test_vectors.dart';
+
 const _issuer = 'https://issuer.example';
 const _statusListUri = 'https://issuer.example/status/1';
 const _audience = 'digipravesh://verifier';
-final _vectors = Directory('test/vectors');
-final _metadata = _readVectorJson('metadata.json');
-final _keyId = (_readVectorJson('issuer_public_jwk.json'))['kid'] as String;
+final _metadata = readVectorJson('metadata.json');
+final _keyId = (readVectorJson('keys/issuer_public_jwk.json'))['kid'] as String;
 final _now = DateTime.parse(_metadata['verification_time'] as String);
 final _signature = Uint8List.fromList(List<int>.generate(64, (i) => i + 1));
-final _publicJwk = _readVectorJson('issuer_public_jwk.json');
+final _publicJwk = readVectorJson('keys/issuer_public_jwk.json');
 
 void main() {
   test('accepts a valid presentation after all verification stages', () async {
@@ -157,7 +158,7 @@ void main() {
       keyId: _keyId,
     );
     final issuerJwt = _compactJwt(
-      header: {'alg': 'ES256', 'kid': _keyId},
+      header: {'alg': 'ES256', 'kid': _keyId, 'typ': credentialJwtType},
       claims: envelope.toJson(),
     );
     final sdJwt = SdJwt(
@@ -338,8 +339,9 @@ class _Fixture {
         !revoked;
     if (usePublishedVector) {
       return _Fixture(
-        compactPresentation: _readVectorText('presentation_sd_jwt_kb.txt'),
-        statusListJwt: _readVectorText('status_list_jwt.txt'),
+        compactPresentation:
+            readVectorText('valid/presentation_student_minimal.txt'),
+        statusListJwt: readVectorText('valid/status_list.txt'),
         statusListRetrievedAt: statusListRetrievedAt ??
             DateTime.parse(_metadata['status_list_retrieved_at'] as String),
         jwsVerifier: _FakeJwsVerifier(failAtCall: failSignatureCall),
@@ -369,7 +371,11 @@ class _Fixture {
       keyId: _keyId,
     );
     final issuerJwt = _compactJwt(
-      header: {'alg': issuerAlgorithm, 'kid': _keyId},
+      header: {
+        'alg': issuerAlgorithm,
+        'kid': _keyId,
+        'typ': credentialJwtType,
+      },
       claims: envelope.toJson(),
     );
     final selected = [disclosure];
@@ -483,12 +489,6 @@ String _sdHash(String compactSdJwt) => _encodeBase64Url(
 
 String _encodeBase64Url(List<int> bytes) =>
     base64Url.encode(bytes).replaceAll('=', '');
-
-String _readVectorText(String name) =>
-    File('${_vectors.path}/$name').readAsStringSync().trim();
-
-Map<String, Object?> _readVectorJson(String name) =>
-    (jsonDecode(_readVectorText(name)) as Map).cast<String, Object?>();
 
 Map<String, Object?> _exportPublicJwk(JsonWebKey key) {
   final jwk = Map<String, Object?>.from(key.toJson())
