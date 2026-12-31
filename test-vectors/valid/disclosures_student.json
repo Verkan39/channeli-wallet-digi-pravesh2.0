@@ -1,0 +1,51 @@
+[
+  {
+    "claim": "role",
+    "value": "Student",
+    "salt": "yfqKT2yU4lUMI3F17qLHmw",
+    "encoded": "WyJ5ZnFLVDJ5VTRsVU1JM0YxN3FMSG13Iiwicm9sZSIsIlN0dWRlbnQiXQ",
+    "digest": "wVUlQ1I_6hFj2tMrtiScTmTcsbgRu0cV_NwReTmGO18"
+  },
+  {
+    "claim": "degree",
+    "value": "B.Tech",
+    "salt": "uAFOtTpPXd9IRTH8UTXyHQ",
+    "encoded": "WyJ1QUZPdFRwUFhkOUlSVEg4VVRYeUhRIiwiZGVncmVlIiwiQi5UZWNoIl0",
+    "digest": "f8ddMevKEBIpbDi6ii1FWuQExyOyUK2yayuQ7-MXtGw"
+  },
+  {
+    "claim": "branch",
+    "value": "Computer Science and Engineering",
+    "salt": "p0ft6tzRxhog18lu9DyvMA",
+    "encoded": "WyJwMGZ0NnR6Unhob2cxOGx1OUR5dk1BIiwiYnJhbmNoIiwiQ29tcHV0ZXIgU2NpZW5jZSBhbmQgRW5naW5lZXJpbmciXQ",
+    "digest": "UnfKOdwV_7M_uvQyzDIYMtssx8SsCz8hXogMXRSLZjc"
+  },
+  {
+    "claim": "department",
+    "value": "Computer Science and Engineering",
+    "salt": "wbCLbQ8h7Zt-IXxSY9XzUw",
+    "encoded": "WyJ3YkNMYlE4aDdadC1JWHhTWTlYelV3IiwiZGVwYXJ0bWVudCIsIkNvbXB1dGVyIFNjaWVuY2UgYW5kIEVuZ2luZWVyaW5nIl0",
+    "digest": "YaGlzRuw7B49qCk2dW34ZGlAHr0w0bkDZUc4r4DS4mA"
+  },
+  {
+    "claim": "current_year",
+    "value": 3,
+    "salt": "GpQ9LDWIzVbIpGKinGhYgg",
+    "encoded": "WyJHcFE5TERXSXpWYklwR0tpbkdoWWdnIiwiY3VycmVudF95ZWFyIiwzXQ",
+    "digest": "wnFcQqb4u7iiaLv8OJX6JITQsxnM1R1PxYT8Hn3Is-M"
+  },
+  {
+    "claim": "enrolment_number",
+    "value": "23114001",
+    "salt": "R-L4WOyBJPBfG62M5CLZyw",
+    "encoded": "WyJSLUw0V095QkpQQmZHNjJNNUNMWnl3IiwiZW5yb2xtZW50X251bWJlciIsIjIzMTE0MDAxIl0",
+    "digest": "6gFgHhCoiZNeYDwbrtboq93sxWgVkgKJsB18Zdds_bk"
+  },
+  {
+    "claim": "photo_hash",
+    "value": "NG4wqFqbO5W3SprhXgXG-K73msRMRxJQc9DNetm-Td0",
+    "salt": "yEQz6hyAztaP9RoYkB2bEA",
+    "encoded": "WyJ5RVF6Nmh5QXp0YVA5Um9Za0IyYkVBIiwicGhvdG9faGFzaCIsIk5HNHdxRnFiTzVXM1NwcmhYZ1hHLUs3M21zUk1SeEpRYzlETmV0bS1UZDAiXQ",
+    "digest": "ZCeVDjo5MxbIfNOLLdyICaS5M_JlGoxLpuKzhWPhLAs"
+  }
+]

@@ -1,0 +1,78 @@
+{
+  "issuer": "https://issuer.example",
+  "audience": "digipravesh://verifier",
+  "issuer_kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+  "credential_jwt_typ": "ciw+sd-jwt",
+  "status_list_uri": "https://issuer.example/status/1",
+  "verification_time": "2026-12-20T12:00:00Z",
+  "status_list_retrieved_at": "2026-12-20T11:59:00Z",
+  "credentials": [
+    {
+      "file": "valid/credential_student.txt",
+      "credential_type": "student",
+      "jti": "ciw-vector-student-001",
+      "status_list_index": 0,
+      "issued_at": "2026-12-19T12:00:00Z",
+      "expires_at": "2027-01-18T12:00:00Z"
+    },
+    {
+      "file": "valid/credential_faculty_staff.txt",
+      "credential_type": "facultyStaff",
+      "jti": "ciw-vector-faculty-001",
+      "status_list_index": 2,
+      "issued_at": "2026-12-19T12:00:00Z",
+      "expires_at": "2027-01-18T12:00:00Z"
+    },
+    {
+      "file": "valid/credential_residence.txt",
+      "credential_type": "residence",
+      "jti": "ciw-vector-residence-001",
+      "status_list_index": 3,
+      "issued_at": "2026-12-19T12:00:00Z",
+      "expires_at": "2027-01-18T12:00:00Z"
+    }
+  ],
+  "valid_presentations": [
+    {
+      "file": "valid/presentation_student_minimal.txt",
+      "credential_type": "student",
+      "disclosed_claims": [
+        "role"
+      ],
+      "utf8_bytes": 1415
+    },
+    {
+      "file": "valid/presentation_student_full.txt",
+      "credential_type": "student",
+      "disclosed_claims": [
+        "role",
+        "degree",
+        "branch",
+        "department",
+        "current_year",
+        "enrolment_number",
+        "photo_hash"
+      ],
+      "utf8_bytes": 1920
+    },
+    {
+      "file": "valid/presentation_faculty_staff.txt",
+      "credential_type": "facultyStaff",
+      "disclosed_claims": [
+        "role",
+        "department",
+        "designation"
+      ],
+      "utf8_bytes": 1423
+    },
+    {
+      "file": "valid/presentation_residence_gate.txt",
+      "credential_type": "residence",
+      "disclosed_claims": [
+        "hostel_name",
+        "photo_hash"
+      ],
+      "utf8_bytes": 1308
+    }
+  ]
+}

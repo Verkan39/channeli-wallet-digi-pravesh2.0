@@ -1,0 +1,60 @@
+{
+  "cases": [
+    {
+      "name": "tampered_disclosure",
+      "description": "The revealed role disclosure was edited after issuance.",
+      "presentation": "invalid/tampered_disclosure.txt",
+      "status_list": "valid/status_list.txt",
+      "expected_failure": "disclosureMismatch"
+    },
+    {
+      "name": "replayed_proof",
+      "description": "A QR captured and scanned two minutes later.",
+      "presentation": "invalid/replayed_proof.txt",
+      "status_list": "valid/status_list.txt",
+      "expected_failure": "staleProof"
+    },
+    {
+      "name": "wrong_holder_key",
+      "description": "Credential copied to another phone: the Key Binding JWT is signed by a key other than the credential cnf.jwk.",
+      "presentation": "invalid/wrong_holder_key.txt",
+      "status_list": "valid/status_list.txt",
+      "expected_failure": "invalidKeyBindingProof"
+    },
+    {
+      "name": "expired_credential",
+      "description": "A Student credential whose exp has passed.",
+      "presentation": "invalid/expired_credential.txt",
+      "status_list": "valid/status_list.txt",
+      "expected_failure": "expired"
+    },
+    {
+      "name": "revoked_credential",
+      "description": "A Student credential whose Status List bit is set.",
+      "presentation": "invalid/revoked_credential.txt",
+      "status_list": "valid/status_list.txt",
+      "expected_failure": "revoked"
+    },
+    {
+      "name": "forged_credential",
+      "description": "A credential claiming the issuer kid but signed by a different key.",
+      "presentation": "invalid/forged_credential.txt",
+      "status_list": "valid/status_list.txt",
+      "expected_failure": "invalidSignature"
+    },
+    {
+      "name": "wrong_typ",
+      "description": "An issuer-signed JWT whose typ is not ciw+sd-jwt.",
+      "presentation": "invalid/wrong_typ.txt",
+      "status_list": "valid/status_list.txt",
+      "expected_failure": "malformed"
+    },
+    {
+      "name": "stale_status_list",
+      "description": "A valid presentation checked against a Status List the issuer signed 25 hours ago, although it was downloaded recently.",
+      "presentation": "invalid/stale_status_list.txt",
+      "status_list": "invalid/status_list_signed_25h_ago.txt",
+      "expected_failure": "staleStatusList"
+    }
+  ]
+}
