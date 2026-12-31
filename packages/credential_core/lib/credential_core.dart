@@ -34,6 +34,9 @@ export 'src/services/clock.dart';
 /// Interfaces and ES256 implementation for JWS signing and verification.
 export 'src/services/jws_crypto.dart';
 
+/// RFC 7638 JWK thumbprints for comparing and identifying public keys.
+export 'src/services/jwk_thumbprint.dart';
+
 /// Interface for cryptographically secure random bytes.
 export 'src/services/secure_random_source.dart';
 

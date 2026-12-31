@@ -12,6 +12,7 @@ class StatusListVerifier {
     this.jwsVerifier = const JoseEs256JwsVerifier(),
     this.clock = const SystemClock(),
     this.maxOfflineAge = const Duration(hours: 24),
+    this.maxTokenAge = const Duration(hours: 24),
     this.allowedFutureClockSkew = const Duration(seconds: 30),
   });
 
@@ -20,6 +21,14 @@ class StatusListVerifier {
 
   /// Maximum time since the verifier app received the cached list.
   final Duration maxOfflineAge;
+
+  /// Maximum time since the issuer signed the list, measured from its `iat`.
+  ///
+  /// This bounds how old a list may be regardless of when it was downloaded,
+  /// so an outdated list served by a stale cache or an attacker cannot hide
+  /// later revocations. The issuer must therefore re-sign the list well within
+  /// this period, even when no credential has been revoked.
+  final Duration maxTokenAge;
 
   /// Tolerance for small clock differences in the Status List `iat`.
   final Duration allowedFutureClockSkew;
@@ -116,6 +125,11 @@ class StatusListVerifier {
     final now = clock.now().toUtc();
     final nowSeconds = now.millisecondsSinceEpoch ~/ 1000;
     if (issuedAt > nowSeconds + allowedFutureClockSkew.inSeconds) {
+      return const VerificationOutcome.invalid(
+        VerificationFailure.staleStatusList,
+      );
+    }
+    if (nowSeconds - issuedAt > maxTokenAge.inSeconds) {
       return const VerificationOutcome.invalid(
         VerificationFailure.staleStatusList,
       );
