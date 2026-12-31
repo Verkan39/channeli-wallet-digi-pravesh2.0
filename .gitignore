@@ -1,0 +1,25 @@
+# Secrets: never commit these. Real signing keys live outside the repo.
+.env
+*.pem
+*.key
+.secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+staticfiles/
+celerybeat-schedule*
+
+# Dart / Flutter
+.dart_tool/
+build/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
