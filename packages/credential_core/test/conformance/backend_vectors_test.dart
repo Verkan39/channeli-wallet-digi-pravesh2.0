@@ -91,6 +91,21 @@ void main() {
         expect(claims['photo_hash'], photoHash);
       });
 
+      test('$file is accepted by the wallet as its own credential', () async {
+        final result = await IssuedCredentialVerifier(
+          clock: _FixedClock(now),
+        ).verify(
+          compactSdJwt: readVectorText(file),
+          trustedIssuerKeys: [issuerKey],
+          expectedIssuer: metadata['issuer'] as String,
+          holderPublicJwk: deviceKey,
+        );
+
+        expect(result.isValid, isTrue, reason: '${result.outcome.failure}');
+        expect(result.credential!.credentialType, type);
+        expect(result.credential!.claims, expectedClaims);
+      });
+
       test('$file produces a presentation the full verifier accepts', () async {
         final sdJwt = SdJwt.parse(readVectorText(file));
         final keyBindingJwt = await KeyBindingJwtBuilder(

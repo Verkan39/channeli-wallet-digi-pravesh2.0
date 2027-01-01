@@ -65,6 +65,13 @@ failure a verifier must report.
 | `invalid/wrong_typ.txt` | `malformed` | An issuer-signed JWT whose typ is not ciw+sd-jwt. |
 | `invalid/stale_status_list.txt` | `staleStatusList` | A valid presentation checked against a Status List the issuer signed 25 hours ago, although it was downloaded recently. |
 
+## Device enrolment proofs (`enrolment/`)
+
+`valid_proof.txt` is an `enrol+jwt` built by `EnrolmentProofBuilder` with the
+device test key, for audience `https://issuer.example` and the nonce in
+`manifest.json`, at the fixed verification time. The other files are invalid
+proofs; the manifest gives the error the issuer must report for each.
+
 ## Issuer-generated vectors (`backend/`)
 
 Credentials issued by the Python backend for the fictional demo people, signed

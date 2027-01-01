@@ -1,0 +1,70 @@
+{
+  "audience": "https://issuer.example",
+  "nonce": "bvHbpzixxRIqqm3nWk9UzdlyLs96VtqPFnZhKgn4kww",
+  "verification_time": "2026-12-20T12:00:00Z",
+  "iat_skew_seconds": 300,
+  "device_public_jwk": "keys/device_public_jwk.json",
+  "valid": "enrolment/valid_proof.txt",
+  "invalid": [
+    {
+      "name": "wrong_audience",
+      "description": "Proof addressed to a different issuer.",
+      "file": "enrolment/wrong_audience.txt",
+      "expected_error": "wrong_audience"
+    },
+    {
+      "name": "wrong_nonce",
+      "description": "Proof for a different server challenge.",
+      "file": "enrolment/wrong_nonce.txt",
+      "expected_error": "wrong_nonce"
+    },
+    {
+      "name": "stale_proof",
+      "description": "Proof made 10 minutes before verification.",
+      "file": "enrolment/stale_proof.txt",
+      "expected_error": "stale_proof"
+    },
+    {
+      "name": "future_proof",
+      "description": "Proof dated 10 minutes after verification.",
+      "file": "enrolment/future_proof.txt",
+      "expected_error": "stale_proof"
+    },
+    {
+      "name": "wrong_type",
+      "description": "A JWT whose typ is not enrol+jwt.",
+      "file": "enrolment/wrong_type.txt",
+      "expected_error": "wrong_type"
+    },
+    {
+      "name": "unsupported_algorithm",
+      "description": "Header claims an algorithm other than ES256.",
+      "file": "enrolment/unsupported_algorithm.txt",
+      "expected_error": "unsupported_algorithm"
+    },
+    {
+      "name": "private_key_in_header",
+      "description": "The header jwk includes private key material (d).",
+      "file": "enrolment/private_key_in_header.txt",
+      "expected_error": "invalid_key"
+    },
+    {
+      "name": "key_mismatch",
+      "description": "Header carries the device key, but another key signed.",
+      "file": "enrolment/key_mismatch.txt",
+      "expected_error": "bad_signature"
+    },
+    {
+      "name": "bad_signature",
+      "description": "A valid proof with one signature character changed.",
+      "file": "enrolment/bad_signature.txt",
+      "expected_error": "bad_signature"
+    },
+    {
+      "name": "missing_nonce",
+      "description": "Payload without the nonce claim.",
+      "file": "enrolment/missing_nonce.txt",
+      "expected_error": "malformed"
+    }
+  ]
+}

@@ -2,8 +2,11 @@
 //
 // Run from packages/credential_core:
 //
-//     dart run tool/generate_vectors.dart
+//     dart run tool/generate_vectors.dart                  # everything
+//     dart run tool/generate_vectors.dart --only enrolment # one set
 //
+// Sets: `reference` (credentials, presentations, Status Lists) and
+// `enrolment` (device enrolment proofs). Regenerating a set re-signs it.
 // Keys are read from test-vectors/keys and never generated here. Every
 // payload is deterministic (fixed salts, times, and IDs); only the ECDSA
 // signatures change between runs, because ES256 signing is randomised. Run it
@@ -68,7 +71,23 @@ final _residenceClaims = <String, Object?>{
   'photo_hash': _studentPhotoHash,
 };
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
+  const sets = {'reference', 'enrolment'};
+  String? only;
+  final index = args.indexOf('--only');
+  if (index != -1) {
+    only = index + 1 < args.length ? args[index + 1] : null;
+    if (!sets.contains(only)) {
+      stderr.writeln('Usage: generate_vectors.dart [--only ${sets.join('|')}]');
+      exitCode = 64;
+      return;
+    }
+  }
+  if (only == null || only == 'reference') await _reference();
+  if (only == null || only == 'enrolment') await _enrolment();
+}
+
+Future<void> _reference() async {
   final issuerPublic = _readJson('keys/issuer_public_jwk.json');
   final issuerKey = _signingKey(_readJson('keys/issuer_test_private_jwk.json'));
   final devicePublic = _readJson('keys/device_public_jwk.json');
@@ -344,6 +363,174 @@ Future<void> main() async {
   for (final p in validPresentations) {
     stdout.writeln('  ${p.file}: ${utf8.encode(p.text).length} bytes');
   }
+}
+
+// Device enrolment proofs --------------------------------------------------
+
+/// The server challenge used by every enrolment vector.
+final _enrolmentNonce = _b64(
+  sha256.convert(utf8.encode('ciw-test-vector-enrolment-nonce')).bytes,
+);
+const _enrolmentIatSkewSeconds = 300;
+
+Future<void> _enrolment() async {
+  final issuerKey = _signingKey(_readJson('keys/issuer_test_private_jwk.json'));
+  final devicePublic = _readJson('keys/device_public_jwk.json');
+  final devicePrivate = _readJson('keys/device_test_private_jwk.json');
+  final deviceKey = _signingKey(devicePrivate);
+  final holder = _JoseHolderSigner(deviceKey, devicePublic);
+
+  final valid = await EnrolmentProofBuilder(
+    signer: holder,
+    clock: _FixedClock(_now),
+  ).build(audience: _issuer, nonce: _enrolmentNonce);
+
+  String signed({
+    Map<String, Object?> header = const {},
+    Map<String, Object?> payload = const {},
+    Set<String> dropClaims = const {},
+    JsonWebKey? key,
+  }) {
+    final claims = <String, Object?>{
+      'aud': _issuer,
+      'nonce': _enrolmentNonce,
+      'iat': _seconds(_now),
+      ...payload,
+    }..removeWhere((name, _) => dropClaims.contains(name));
+    return _signJws(
+      key ?? deviceKey,
+      {
+        'typ': enrolmentProofJwtType,
+        'alg': 'ES256',
+        'jwk': {
+          'kty': 'EC',
+          'crv': 'P-256',
+          'x': devicePublic['x'],
+          'y': devicePublic['y'],
+        },
+        ...header,
+      },
+      claims,
+    );
+  }
+
+  String withHeader(String jws, Map<String, Object?> header) {
+    final parts = jws.split('.');
+    return '${_b64(utf8.encode(jsonEncode(header)))}.${parts[1]}.${parts[2]}';
+  }
+
+  String alterSignature(String jws) {
+    final parts = jws.split('.');
+    final s = parts[2];
+    return '${parts[0]}.${parts[1]}.${s[0] == 'A' ? 'B' : 'A'}${s.substring(1)}';
+  }
+
+  final validHeader = jsonDecode(
+    utf8.decode(base64Url.decode(base64Url.normalize(valid.split('.')[0]))),
+  ) as Map<String, Object?>;
+
+  final cases = <Map<String, Object?>>[
+    {
+      'name': 'wrong_audience',
+      'description': 'Proof addressed to a different issuer.',
+      'expected_error': 'wrong_audience',
+      'proof': signed(payload: {'aud': 'https://other-issuer.example'}),
+    },
+    {
+      'name': 'wrong_nonce',
+      'description': 'Proof for a different server challenge.',
+      'expected_error': 'wrong_nonce',
+      'proof': signed(payload: {
+        'nonce': _b64(sha256.convert(utf8.encode('another-nonce')).bytes),
+      }),
+    },
+    {
+      'name': 'stale_proof',
+      'description': 'Proof made 10 minutes before verification.',
+      'expected_error': 'stale_proof',
+      'proof': signed(payload: {
+        'iat': _seconds(_now.subtract(const Duration(minutes: 10))),
+      }),
+    },
+    {
+      'name': 'future_proof',
+      'description': 'Proof dated 10 minutes after verification.',
+      'expected_error': 'stale_proof',
+      'proof': signed(payload: {
+        'iat': _seconds(_now.add(const Duration(minutes: 10))),
+      }),
+    },
+    {
+      'name': 'wrong_type',
+      'description': 'A JWT whose typ is not enrol+jwt.',
+      'expected_error': 'wrong_type',
+      'proof': signed(header: {'typ': 'JWT'}),
+    },
+    {
+      'name': 'unsupported_algorithm',
+      'description': 'Header claims an algorithm other than ES256.',
+      'expected_error': 'unsupported_algorithm',
+      'proof': withHeader(valid, {...validHeader, 'alg': 'HS256'}),
+    },
+    {
+      'name': 'private_key_in_header',
+      'description': 'The header jwk includes private key material (d).',
+      'expected_error': 'invalid_key',
+      'proof': signed(header: {
+        'jwk': {
+          'kty': 'EC',
+          'crv': 'P-256',
+          'x': devicePrivate['x'],
+          'y': devicePrivate['y'],
+          'd': devicePrivate['d'],
+        },
+      }),
+    },
+    {
+      'name': 'key_mismatch',
+      'description': 'Header carries the device key, but another key signed.',
+      'expected_error': 'bad_signature',
+      'proof': signed(key: issuerKey),
+    },
+    {
+      'name': 'bad_signature',
+      'description': 'A valid proof with one signature character changed.',
+      'expected_error': 'bad_signature',
+      'proof': alterSignature(valid),
+    },
+    {
+      'name': 'missing_nonce',
+      'description': 'Payload without the nonce claim.',
+      'expected_error': 'malformed',
+      'proof': signed(dropClaims: {'nonce'}),
+    },
+  ];
+
+  _write('enrolment/valid_proof.txt', valid);
+  for (final c in cases) {
+    _write('enrolment/${c['name']}.txt', c['proof'] as String);
+  }
+  _write(
+    'enrolment/manifest.json',
+    _prettyJson({
+      'audience': _issuer,
+      'nonce': _enrolmentNonce,
+      'verification_time': _iso(_now),
+      'iat_skew_seconds': _enrolmentIatSkewSeconds,
+      'device_public_jwk': 'keys/device_public_jwk.json',
+      'valid': 'enrolment/valid_proof.txt',
+      'invalid': [
+        for (final c in cases)
+          {
+            'name': c['name'],
+            'description': c['description'],
+            'file': 'enrolment/${c['name']}.txt',
+            'expected_error': c['expected_error'],
+          },
+      ],
+    }),
+  );
+  stdout.writeln('Wrote enrolment vectors to ${_root.path}enrolment/');
 }
 
 class _IssuedCredential {
@@ -662,6 +849,13 @@ failure a verifier must report.
 | File | Expected failure | Case |
 |---|---|---|
 $invalid
+
+## Device enrolment proofs (`enrolment/`)
+
+`valid_proof.txt` is an `enrol+jwt` built by `EnrolmentProofBuilder` with the
+device test key, for audience `$_issuer` and the nonce in `manifest.json`,
+at the fixed verification time. The other files are invalid proofs; the
+manifest gives the error the issuer must report for each.
 
 ## Issuer-generated vectors (`backend/`)
 

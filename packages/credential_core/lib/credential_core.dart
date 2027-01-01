@@ -19,6 +19,9 @@ export 'src/models/presentation.dart';
 /// Success or a specific failure from credential verification.
 export 'src/models/verification_outcome.dart';
 
+/// Builds the self-signed proof a wallet sends to enrol its device key.
+export 'src/format/enrolment_proof_builder.dart';
+
 /// Builds a holder-signed Key Binding JWT for selected disclosures.
 export 'src/format/key_binding_jwt_builder.dart';
 
@@ -42,6 +45,9 @@ export 'src/services/secure_random_source.dart';
 
 /// Verifies issuer-signed credential JWTs and their envelope claims.
 export 'src/verification/issuer_jwt_verifier.dart';
+
+/// Lets the wallet verify a credential the issuer sent it.
+export 'src/verification/issued_credential_verifier.dart';
 
 /// Verifies holder signatures and `sd_hash` binding.
 export 'src/verification/key_binding_jwt_verifier.dart';

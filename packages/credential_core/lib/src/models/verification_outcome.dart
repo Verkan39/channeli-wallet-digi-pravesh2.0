@@ -14,6 +14,7 @@ enum VerificationFailure {
   revoked,
   statusUnavailable,
   staleStatusList,
+  holderKeyMismatch,
 }
 
 /// The result of verifying a credential or presentation.
