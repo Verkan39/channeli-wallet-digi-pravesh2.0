@@ -10,6 +10,9 @@ export 'src/models/credential_envelope.dart';
 /// Student, Faculty/Staff, and Residence claim groupings.
 export 'src/models/credential_type.dart';
 
+/// Valid, expiring soon, expired, or revoked, as a credential card shows it.
+export 'src/models/credential_display_status.dart';
+
 /// A selectively disclosable claim and its salt.
 export 'src/models/disclosure.dart';
 
