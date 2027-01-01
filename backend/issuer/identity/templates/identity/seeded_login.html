@@ -1,0 +1,22 @@
+{% extends "identity/base.html" %}
+{% block title %}Seeded sign-in · Channel i Wallet{% endblock %}
+{% block content %}
+<div class="banner">
+  <strong>Seeded test sign-in.</strong> This server uses seeded test data instead
+  of Channel i. Choosing a person signs the wallet in as them, with no password.
+</div>
+<h1>Sign in to Channel i Wallet</h1>
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+<form method="post">
+  {% csrf_token %}
+  {% for subject, name in people %}
+    <label>
+      <input type="radio" name="subject" value="{{ subject }}" required>
+      <span>{{ name }}<br><small>{{ subject }}</small></span>
+    </label>
+  {% empty %}
+    <p>No seeded people yet. Run <code>manage.py seed_demo</code> on the server.</p>
+  {% endfor %}
+  {% if people %}<button type="submit">Continue</button>{% endif %}
+</form>
+{% endblock %}

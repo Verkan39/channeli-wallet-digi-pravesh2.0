@@ -30,9 +30,12 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "rest_framework",
     "issuer.signing",
     "issuer.datasource",
     "issuer.issuance",
+    "issuer.identity",
+    "issuer.devices",
     "digipravesh",
 ]
 
@@ -82,6 +85,38 @@ CELERY_BROKER_URL = REDIS_URL
 CELERY_RESULT_BACKEND = REDIS_URL
 CELERY_TASK_ALWAYS_EAGER = env.bool("CELERY_TASK_ALWAYS_EAGER", default=False)
 CELERY_TIMEZONE = "UTC"
+CELERY_BEAT_SCHEDULE = {
+    "refresh-attestation-status-list": {
+        "task": "issuer.devices.refresh_attestation_status",
+        "schedule": 6 * 60 * 60,  # seconds
+    },
+}
+
+# Short-lived protocol state (login codes, enrolment challenges, the Android
+# attestation revocation list) and API rate limits live in Redis.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": REDIS_URL,
+    }
+}
+
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "issuer.identity.authentication.WalletSessionAuthentication",
+    ],
+    "DEFAULT_PERMISSION_CLASSES": ["issuer.identity.authentication.IsWallet"],
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
+    "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
+    "DEFAULT_THROTTLE_RATES": {
+        "auth_token": env.str("THROTTLE_AUTH_TOKEN", default="20/min"),
+        "device_challenge": env.str("THROTTLE_DEVICE_CHALLENGE", default="20/min"),
+        "device_enrol": env.str("THROTTLE_DEVICE_ENROL", default="10/min"),
+    },
+    "EXCEPTION_HANDLER": "issuer.api.exception_handler",
+    "UNAUTHENTICATED_USER": None,
+}
 
 _VALIDATORS_MODULE = "django.contrib.auth.password_validation"
 AUTH_PASSWORD_VALIDATORS = [
@@ -118,6 +153,49 @@ LOCAL_SIGNING_KEY_DIR = Path(
         default=str(Path.home() / ".config" / "channel-i-issuer"),
     )
 ).expanduser()
+
+# Wallet sign-in.
+# "seeded": a development picker of seeded people; "omniport" arrives later.
+AUTH_PROVIDER = env.str("AUTH_PROVIDER", default="seeded")
+# The seeded picker is refused with DEBUG off unless this is set on purpose,
+# for example on a demo server running seeded data.
+ENABLE_SEEDED_LOGIN = env.bool("ENABLE_SEEDED_LOGIN", default=False)
+# Exact redirect URIs the wallet may ask to return to after sign-in.
+WALLET_REDIRECT_URIS = env.list(
+    "WALLET_REDIRECT_URIS", default=["ciwallet://auth/callback"]
+)
+WALLET_SESSION_DAYS = env.int("WALLET_SESSION_DAYS", default=30)
+LOGIN_CODE_TTL_SECONDS = env.int("LOGIN_CODE_TTL_SECONDS", default=60)
+
+# Device enrolment.
+ENROLMENT_CHALLENGE_TTL_SECONDS = env.int(
+    "ENROLMENT_CHALLENGE_TTL_SECONDS", default=300
+)
+ENROLMENT_IAT_SKEW_SECONDS = env.int("ENROLMENT_IAT_SKEW_SECONDS", default=300)
+# "record": always enrol and store the attestation result;
+# "require_hardware": refuse keys not proven to be hardware-backed, generated
+# on the device by the genuine wallet, and requiring per-use user auth.
+ATTESTATION_POLICY = env.str("ATTESTATION_POLICY", default="record")
+# Android application IDs and release signing-certificate SHA-256 digests (hex)
+# of the genuine wallet; empty means the app check is "not configured".
+WALLET_ANDROID_PACKAGES = env.list(
+    "WALLET_ANDROID_PACKAGES",
+    default=["com.img.channeliwallet.stage", "com.img.channeliwallet.prod"],
+)
+WALLET_ANDROID_CERT_DIGESTS = env.list("WALLET_ANDROID_CERT_DIGESTS", default=[])
+ATTESTATION_ROOTS_FILE = Path(
+    env.str(
+        "ATTESTATION_ROOTS_FILE",
+        default=str(BASE_DIR / "issuer" / "devices" / "data" / "google_roots.pem"),
+    )
+)
+ATTESTATION_STATUS_URL = env.str(
+    "ATTESTATION_STATUS_URL",
+    default="https://android.googleapis.com/attestation/status",
+)
+ATTESTATION_STATUS_MAX_AGE_HOURS = env.int(
+    "ATTESTATION_STATUS_MAX_AGE_HOURS", default=48
+)
 
 # Production hardening, active whenever DEBUG is off.
 if not DEBUG:

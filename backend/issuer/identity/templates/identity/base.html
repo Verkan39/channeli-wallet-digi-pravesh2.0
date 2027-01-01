@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{% block title %}Channel i Wallet{% endblock %}</title>
+  <style>
+    :root { color-scheme: light dark; --accent: #1f6feb; --warn: #9a6700; }
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 16px;
+           max-width: 480px; margin-inline: auto; line-height: 1.45; }
+    h1 { font-size: 1.35rem; }
+    .banner { border: 1px solid var(--warn); color: var(--warn); border-radius: 8px;
+              padding: 10px 12px; margin-bottom: 16px; font-size: .9rem; }
+    .error { border: 1px solid #cf222e; color: #cf222e; border-radius: 8px;
+             padding: 10px 12px; margin-bottom: 16px; }
+    label { display: flex; gap: 10px; align-items: center; padding: 10px;
+            border: 1px solid #8884; border-radius: 8px; margin-bottom: 8px; }
+    small { opacity: .7; }
+    button { width: 100%; padding: 12px; border: 0; border-radius: 8px;
+             background: var(--accent); color: white; font-size: 1rem; }
+  </style>
+</head>
+<body>
+{% block content %}{% endblock %}
+</body>
+</html>

@@ -1,6 +1,8 @@
 # Secrets: never commit these. Real signing keys live outside the repo.
 .env
 *.pem
+# Google's public attestation roots (public certificates, not keys).
+!backend/issuer/devices/data/google_roots.pem
 *.key
 .secrets/
 

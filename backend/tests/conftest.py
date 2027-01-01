@@ -34,6 +34,66 @@ def write_pem_key(
     return key
 
 
+@pytest.fixture(autouse=True)
+def _isolated_cache(settings):
+    """Each test gets an empty in-memory cache instead of Redis, so login
+    codes, enrolment challenges, and rate limits never leak between tests."""
+    settings.CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "tests",
+        }
+    }
+    from django.core.cache import cache
+
+    cache.clear()
+    yield
+    cache.clear()
+
+
+@pytest.fixture
+def seeded(db, tmp_path, settings):
+    """The demo people loaded into the seeded data source."""
+    from io import StringIO
+
+    from django.core.management import call_command
+
+    settings.MEDIA_ROOT = tmp_path / "media"
+    call_command("seed_demo", stdout=StringIO())
+
+
+@pytest.fixture
+def seeded_login(seeded, settings):
+    """Seeded sign-in enabled (pytest-django always runs with DEBUG off)."""
+    settings.AUTH_PROVIDER = "seeded"
+    settings.ENABLE_SEEDED_LOGIN = True
+
+
+@pytest.fixture
+def wallet(client, seeded_login):
+    from .wallet_client import FakeWallet
+
+    return FakeWallet(client)
+
+
+@pytest.fixture
+def attestation_root(tmp_path, settings):
+    """A test attestation root, pinned in place of Google's, with the wallet
+    app configured and a fresh (empty) revocation list cached."""
+    from issuer.devices.revocation import store_revocation_list
+
+    from .attestation_fixtures import WALLET_DIGEST, WALLET_PACKAGE, FakeAttestationRoot
+
+    root = FakeAttestationRoot()
+    roots_file = tmp_path / "test_roots.pem"
+    roots_file.write_bytes(root.pem())
+    settings.ATTESTATION_ROOTS_FILE = roots_file
+    settings.WALLET_ANDROID_PACKAGES = [WALLET_PACKAGE]
+    settings.WALLET_ANDROID_CERT_DIGESTS = [WALLET_DIGEST]
+    store_revocation_list({})
+    return root
+
+
 @pytest.fixture
 def key_dir(tmp_path, settings):
     """A temporary LOCAL_SIGNING_KEY_DIR outside the repository, DEBUG on."""
