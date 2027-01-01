@@ -11,6 +11,8 @@ can be tried before the Flutter app exists:
     uv run python tools/try_wallet.py --profile p2 enrol --use-key-of default
     uv run python tools/try_wallet.py replay                 # resend the last proof
     uv run python tools/try_wallet.py devices
+    uv run python tools/try_wallet.py sync [--lost]   # get or renew credentials
+    uv run python tools/try_wallet.py me
     uv run python tools/try_wallet.py logout
 
 State (session token, PKCE verifier, a test device key, the last proof) is
@@ -287,6 +289,42 @@ def cmd_devices(wallet: Wallet, args) -> None:
     show(data)
 
 
+def cmd_sync(wallet: Wallet, args) -> None:
+    held = [] if args.lost else list(wallet.state.get("credentials", {}))
+    status, data = wallet.api("POST", "/api/credentials/sync", {"held": held})
+    step(f"POST /api/credentials/sync (holding {len(held)}) -> {status}")
+    if status != 200:
+        show(data)
+        return
+    stored = wallet.state.setdefault("credentials", {})
+    for jti in data["delete"]:
+        stored.pop(jti, None)
+    for item in data["credentials"]:
+        stored[item["jti"]] = {"slot": item["slot"], "sd_jwt": item["sd_jwt"]}
+    wallet.save()
+    for item in data["credentials"]:
+        claims = {}
+        for disclosure in item["sd_jwt"].split("~")[1:-1]:
+            padded = disclosure + "=" * (-len(disclosure) % 4)
+            _, name, value = json.loads(base64.urlsafe_b64decode(padded))
+            claims[name] = value
+        expires = item["expires_at"]
+        step(f"New {item['slot']} credential {item['jti']} (expires {expires})")
+        show(claims)
+    step(f"Deleted: {data['delete'] or 'none'}")
+    step(
+        "Now holding: "
+        + ", ".join(f"{a['slot']} ({a['status']})" for a in data["active"])
+        or "nothing"
+    )
+
+
+def cmd_me(wallet: Wallet, args) -> None:
+    status, data = wallet.api("GET", "/api/me")
+    step(f"GET /api/me -> {status}")
+    show(data)
+
+
 def cmd_logout(wallet: Wallet, args) -> None:
     status, data = wallet.api("POST", "/api/auth/logout", {})
     step(f"POST /api/auth/logout -> {status}")
@@ -316,8 +354,13 @@ def main() -> None:
     )
     commands.add_parser("replay")
     commands.add_parser("devices")
+    sync = commands.add_parser("sync")
+    sync.add_argument(
+        "--lost", action="store_true", help="Report holding nothing (lost storage)."
+    )
+    commands.add_parser("me")
     commands.add_parser("logout")
-    everything = commands.add_parser("all", help="signin + enrol + devices")
+    everything = commands.add_parser("all", help="signin + enrol + sync")
     everything.add_argument("--subject", default="ciw-demo-aarav")
 
     args = parser.parse_args()
@@ -327,15 +370,18 @@ def main() -> None:
         args.new_key = args.fake_attestation = False
         args.use_key_of = None
         args.platform = "android"
+        args.lost = False
         cmd_signin(wallet, args)
         cmd_enrol(wallet, args)
-        cmd_devices(wallet, args)
+        cmd_sync(wallet, args)
         return
     {
         "signin": cmd_signin,
         "enrol": cmd_enrol,
         "replay": cmd_replay,
         "devices": cmd_devices,
+        "sync": cmd_sync,
+        "me": cmd_me,
         "logout": cmd_logout,
     }[args.command](wallet, args)
 
