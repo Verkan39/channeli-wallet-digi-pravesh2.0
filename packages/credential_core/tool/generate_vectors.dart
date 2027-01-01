@@ -662,6 +662,14 @@ failure a verifier must report.
 | File | Expected failure | Case |
 |---|---|---|
 $invalid
+
+## Issuer-generated vectors (`backend/`)
+
+Credentials issued by the Python backend for the fictional demo people, signed
+with the same test issuer key. The Dart package verifies them to prove the
+issuer and `credential_core` agree; see `backend/README.md` in this folder.
+Regenerate them from `backend/` with
+`uv run python manage.py generate_backend_vectors`.
 ''';
 }
 

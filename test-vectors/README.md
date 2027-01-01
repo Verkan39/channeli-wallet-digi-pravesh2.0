@@ -64,3 +64,11 @@ failure a verifier must report.
 | `invalid/forged_credential.txt` | `invalidSignature` | A credential claiming the issuer kid but signed by a different key. |
 | `invalid/wrong_typ.txt` | `malformed` | An issuer-signed JWT whose typ is not ciw+sd-jwt. |
 | `invalid/stale_status_list.txt` | `staleStatusList` | A valid presentation checked against a Status List the issuer signed 25 hours ago, although it was downloaded recently. |
+
+## Issuer-generated vectors (`backend/`)
+
+Credentials issued by the Python backend for the fictional demo people, signed
+with the same test issuer key. The Dart package verifies them to prove the
+issuer and `credential_core` agree; see `backend/README.md` in this folder.
+Regenerate them from `backend/` with
+`uv run python manage.py generate_backend_vectors`.
