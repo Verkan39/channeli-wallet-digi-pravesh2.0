@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  credential-core:
+    name: credential_core (Dart)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/credential_core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - run: dart pub get
+      - run: dart analyze
+      - run: dart test
+
+  backend:
+    name: backend (Python)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: ciw
+          POSTGRES_USER: ciw
+          POSTGRES_PASSWORD: ciw
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ciw -d ciw"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DJANGO_DEBUG: "True"
+      DATABASE_URL: postgres://ciw:ciw@localhost:5432/ciw
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run python manage.py makemigrations --check --dry-run
+      - run: uv run pytest -q
+      # Fresh issuer-made credentials from the code in this commit, so the
+      # interop job checks current code rather than the committed snapshot.
+      - run: uv run python manage.py generate_backend_vectors
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-vectors
+          path: test-vectors/backend
+          if-no-files-found: error
+
+  interop:
+    name: issuer ↔ credential_core interop
+    needs: backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-vectors
+          path: test-vectors/backend
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - name: Verify freshly issued credentials with credential_core
+        working-directory: packages/credential_core
+        run: |
+          dart pub get
+          dart test test/conformance/backend_vectors_test.dart
