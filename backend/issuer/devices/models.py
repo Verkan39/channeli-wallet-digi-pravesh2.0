@@ -40,6 +40,15 @@ class HolderKeyEnrollment(models.Model):
     last_seen_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
     revoke_reason = models.CharField(max_length=200, blank=True)
+    replaced_by = models.ForeignKey(
+        "self",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="replaced",
+        help_text="The device that took over when the person moved their "
+        "wallet to a new phone.",
+    )
 
     attestation_verified = models.BooleanField(
         default=False,

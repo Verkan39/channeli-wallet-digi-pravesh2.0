@@ -2,8 +2,9 @@
   "generated_by": "backend: manage.py generate_backend_vectors",
   "issuer": "https://issuer.example",
   "issuer_kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
-  "status_list_uri": "https://issuer.example/status/1",
-  "status_list": "valid/status_list.txt",
+  "status_list_uri": "https://issuer.example/status/backend",
+  "status_list": "backend/status_list.txt",
+  "status_list_signed_at": "2026-12-20T11:50:00Z",
   "verification_time": "2026-12-20T12:00:00Z",
   "status_list_retrieved_at": "2026-12-20T11:59:00Z",
   "audience": "digipravesh://verifier",
@@ -17,7 +18,7 @@
           "file": "backend/credential_ciw-demo-aarav_student.txt",
           "slot": "student",
           "credential_type": "student",
-          "jti": "329a862b-bd4a-41d5-b310-1702d2e5c90b",
+          "jti": "aa9c6d54-7173-41ee-bc19-6311c4363785",
           "claims": {
             "role": "Student",
             "degree": "B.Tech",
@@ -27,19 +28,23 @@
             "enrolment_number": "23114001",
             "photo_hash": "vRX-9GEsT3dKvAtygsSn4u23FSKrVJIRwMxDM346bBE"
           },
-          "utf8_bytes": 1671
+          "status_list_index": 7919,
+          "revoked": false,
+          "utf8_bytes": 1683
         },
         {
           "file": "backend/credential_ciw-demo-aarav_residence.txt",
           "slot": "residence",
           "credential_type": "residence",
-          "jti": "be1299d5-c804-4d73-b79e-249b3b004a3e",
+          "jti": "514bd765-3257-448d-a562-b1db0853b8be",
           "claims": {
             "hostel_name": "Rajendra Bhawan",
             "room_number": "A-101",
             "photo_hash": "vRX-9GEsT3dKvAtygsSn4u23FSKrVJIRwMxDM346bBE"
           },
-          "utf8_bytes": 1121
+          "status_list_index": 15838,
+          "revoked": false,
+          "utf8_bytes": 1134
         }
       ]
     },
@@ -52,7 +57,7 @@
           "file": "backend/credential_ciw-demo-diya_student.txt",
           "slot": "student",
           "credential_type": "student",
-          "jti": "8d31a07d-d82a-4d9a-a5a9-3eddf4321bbd",
+          "jti": "b146e7ac-d87d-4993-ad8f-1dfd1c0cb57f",
           "claims": {
             "role": "Student",
             "degree": "B.Tech",
@@ -62,19 +67,23 @@
             "enrolment_number": "24116012",
             "photo_hash": "kz4Jmm9Pvg09uoJEcChVdJIiBrZiYJ3b7YKIoBs6HIM"
           },
-          "utf8_bytes": 1695
+          "status_list_index": 23757,
+          "revoked": false,
+          "utf8_bytes": 1708
         },
         {
           "file": "backend/credential_ciw-demo-diya_residence.txt",
           "slot": "residence",
           "credential_type": "residence",
-          "jti": "fbfcd3a4-206d-4bcc-9f09-45fe15e87083",
+          "jti": "c8748678-a972-4e49-a99c-bfcb2d3ccde7",
           "claims": {
             "hostel_name": "Govind Bhawan",
             "room_number": "G-214",
             "photo_hash": "kz4Jmm9Pvg09uoJEcChVdJIiBrZiYJ3b7YKIoBs6HIM"
           },
-          "utf8_bytes": 1118
+          "status_list_index": 31676,
+          "revoked": false,
+          "utf8_bytes": 1131
         }
       ]
     },
@@ -87,7 +96,7 @@
           "file": "backend/credential_ciw-demo-kabir_student.txt",
           "slot": "student",
           "credential_type": "student",
-          "jti": "25ef7510-1803-43f9-a1e4-2d63247caa9b",
+          "jti": "3865c9e2-d065-4edf-a40a-e1c23294a920",
           "claims": {
             "role": "Student",
             "degree": "M.Tech",
@@ -97,19 +106,23 @@
             "enrolment_number": "25535003",
             "photo_hash": "pzLT1fVlZ9NJeRNC3DED0tV_NLcNomGfGP9btLigcc4"
           },
-          "utf8_bytes": 1671
+          "status_list_index": 39595,
+          "revoked": false,
+          "utf8_bytes": 1684
         },
         {
           "file": "backend/credential_ciw-demo-kabir_residence.txt",
           "slot": "residence",
           "credential_type": "residence",
-          "jti": "2ed52b1b-94dc-4f56-9e5a-07ee845b6931",
+          "jti": "fb29516e-0004-4ee9-b3aa-f51b91090da2",
           "claims": {
             "hostel_name": "Rajendra Bhawan",
             "room_number": "B-012",
             "photo_hash": "pzLT1fVlZ9NJeRNC3DED0tV_NLcNomGfGP9btLigcc4"
           },
-          "utf8_bytes": 1121
+          "status_list_index": 47514,
+          "revoked": true,
+          "utf8_bytes": 1134
         }
       ]
     },
@@ -122,7 +135,7 @@
           "file": "backend/credential_ciw-demo-ishita_student.txt",
           "slot": "student",
           "credential_type": "student",
-          "jti": "2ad5b7d3-091e-4420-bc1f-d7d58890e7d3",
+          "jti": "8b3548b8-23d0-4702-b817-4636ee991c38",
           "claims": {
             "role": "Student",
             "degree": "BS-MS",
@@ -132,7 +145,9 @@
             "enrolment_number": "22120007",
             "photo_hash": "AF5Hvs5AlyXZCyMxr7JlnH_-02ZJGIHWETy7gr6nncE"
           },
-          "utf8_bytes": 1603
+          "status_list_index": 55433,
+          "revoked": false,
+          "utf8_bytes": 1616
         }
       ]
     },
@@ -145,14 +160,16 @@
           "file": "backend/credential_ciw-demo-meera_facultyStaff_FacultyMember.txt",
           "slot": "facultyStaff:FacultyMember",
           "credential_type": "facultyStaff",
-          "jti": "7702a6f3-fee7-4910-9bd4-eda82e39dc1d",
+          "jti": "8376d6af-5acd-4250-9f32-abed1cebb622",
           "claims": {
             "role": "FacultyMember",
             "department": "Computer Science and Engineering",
             "designation": "Assistant Professor",
             "photo_hash": "K-itm4CJpzD2kZYBRN2bUH6dg9rtezC0ptvwYX_94hM"
           },
-          "utf8_bytes": 1289
+          "status_list_index": 63352,
+          "revoked": false,
+          "utf8_bytes": 1302
         }
       ]
     },
@@ -165,27 +182,31 @@
           "file": "backend/credential_ciw-demo-anil_facultyStaff_FacultyMember.txt",
           "slot": "facultyStaff:FacultyMember",
           "credential_type": "facultyStaff",
-          "jti": "ddf2a339-d1a2-44c5-9017-79a1e3e40b70",
+          "jti": "ecbc2e8b-b328-4859-88e0-17d200c7c67b",
           "claims": {
             "role": "FacultyMember",
             "department": "Mechanical and Industrial Engineering",
             "designation": "Professor",
             "photo_hash": "9Aw2D6IV3jI1bnAmJrsj4YMDlD4du7rDtTThRSOg2zo"
           },
-          "utf8_bytes": 1283
+          "status_list_index": 71271,
+          "revoked": false,
+          "utf8_bytes": 1296
         },
         {
           "file": "backend/credential_ciw-demo-anil_facultyStaff_NonTeachingStaff.txt",
           "slot": "facultyStaff:NonTeachingStaff",
           "credential_type": "facultyStaff",
-          "jti": "eb8bd3ff-c8c5-4728-b2e3-df0ce1f16e3b",
+          "jti": "6709f5f7-5014-434e-ac63-970e71d87e19",
           "claims": {
             "role": "NonTeachingStaff",
             "department": "Dean of Students' Welfare",
             "designation": "Chief Warden",
             "photo_hash": "9Aw2D6IV3jI1bnAmJrsj4YMDlD4du7rDtTThRSOg2zo"
           },
-          "utf8_bytes": 1275
+          "status_list_index": 79190,
+          "revoked": false,
+          "utf8_bytes": 1288
         }
       ]
     },
@@ -198,26 +219,30 @@
           "file": "backend/credential_ciw-demo-ravi_facultyStaff_NonTeachingStaff.txt",
           "slot": "facultyStaff:NonTeachingStaff",
           "credential_type": "facultyStaff",
-          "jti": "a675bd54-e291-487b-94f9-c079a5242fce",
+          "jti": "34f929b3-22b5-4cb2-a819-c3f557796201",
           "claims": {
             "role": "NonTeachingStaff",
             "department": "Dean of Students' Welfare",
             "designation": "Caretaker",
             "photo_hash": "MoOc9lG4rtRNC7E0gq6cYoSlOzkJKl1ahUShr37XDnQ"
           },
-          "utf8_bytes": 1271
+          "status_list_index": 87109,
+          "revoked": false,
+          "utf8_bytes": 1284
         },
         {
           "file": "backend/credential_ciw-demo-ravi_residence.txt",
           "slot": "residence",
           "credential_type": "residence",
-          "jti": "9409a4d2-f09b-4381-8fac-95e042e453e6",
+          "jti": "88f89c5b-bbcb-45ca-8bb4-b1b5ff54d646",
           "claims": {
             "hostel_name": "Rajendra Bhawan",
             "room_number": "Staff-1",
             "photo_hash": "MoOc9lG4rtRNC7E0gq6cYoSlOzkJKl1ahUShr37XDnQ"
           },
-          "utf8_bytes": 1124
+          "status_list_index": 95028,
+          "revoked": false,
+          "utf8_bytes": 1137
         }
       ]
     },

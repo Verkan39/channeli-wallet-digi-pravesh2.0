@@ -8,6 +8,7 @@ from rest_framework.views import APIView
 
 from issuer.api import ApiError, conflict
 from issuer.devices.models import HolderKeyEnrollment
+from issuer.devices.services import device_summary
 from issuer.devices.views import device_json
 from issuer.identity.models import Person
 
@@ -54,13 +55,15 @@ class SyncView(APIView):
         with transaction.atomic():
             # Serialises concurrent syncs, so a slot is never issued twice.
             person = Person.objects.select_for_update().get(pk=request.user.person.pk)
-            enrollment = HolderKeyEnrollment.objects.filter(
-                person=person, status=HolderKeyEnrollment.Status.ACTIVE
-            ).first()
+            # Always this phone's own device, never "the person's device":
+            # a signed-in phone that has not enrolled gets nothing.
+            enrollment = _this_phone(request.auth, person)
             if enrollment is None:
+                active = _active_device(person)
                 raise conflict(
                     "device_not_enrolled",
                     "Enrol this phone before requesting credentials.",
+                    active_device=device_summary(active) if active else None,
                 )
             try:
                 result = reconcile(person, enrollment=enrollment, held=held, now=now)
@@ -85,6 +88,23 @@ class SyncView(APIView):
         )
 
 
+def _active_device(person) -> HolderKeyEnrollment | None:
+    return HolderKeyEnrollment.objects.filter(
+        person=person, status=HolderKeyEnrollment.Status.ACTIVE
+    ).first()
+
+
+def _this_phone(session, person) -> HolderKeyEnrollment | None:
+    """The active device linked to this session, if any."""
+    if session.enrollment_id is None:
+        return None
+    return HolderKeyEnrollment.objects.filter(
+        pk=session.enrollment_id,
+        person=person,
+        status=HolderKeyEnrollment.Status.ACTIVE,
+    ).first()
+
+
 class MeView(APIView):
     """The wallet home screen: who is signed in, their device, and the status
     of the newest credential in each slot."""
@@ -92,9 +112,9 @@ class MeView(APIView):
     def get(self, request) -> Response:
         now = timezone.now()
         person = request.user.person
-        device = HolderKeyEnrollment.objects.filter(
-            person=person, status=HolderKeyEnrollment.Status.ACTIVE
-        ).first()
+        device = _this_phone(request.auth, person)
+        active = _active_device(person)
+        other = active if active is not None and active != device else None
         latest: dict[str, Credential] = {}
         for credential in (
             Credential.objects.filter(person=person, slot_released=False)
@@ -106,6 +126,7 @@ class MeView(APIView):
             {
                 "subject": person.channel_i_subject,
                 "device": device_json(device) if device else None,
+                "other_device": device_summary(other) if other else None,
                 "credentials": [_summary(c, now) for c in latest.values()],
             }
         )

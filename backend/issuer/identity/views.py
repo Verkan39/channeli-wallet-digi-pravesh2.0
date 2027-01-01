@@ -14,7 +14,7 @@ from issuer.api import bad_request
 from issuer.datasource.base import get_data_source
 
 from .login import LoginError, begin_login, complete_login, consume_login_code
-from .models import Person
+from .models import Person, WalletSession
 from .pkce import is_valid_challenge, verifier_matches
 from .providers import get_auth_provider, seeded_login_allowed
 from .sessions import create_session, revoke_session
@@ -144,5 +144,5 @@ class LogoutView(APIView):
     """Revokes the wallet session used for this request."""
 
     def post(self, request) -> Response:
-        revoke_session(request.auth)
+        revoke_session(request.auth, WalletSession.RevokeReason.LOGOUT)
         return Response(status=status.HTTP_204_NO_CONTENT)

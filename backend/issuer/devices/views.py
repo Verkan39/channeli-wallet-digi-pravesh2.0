@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 from .attestation import MAX_CHAIN_LENGTH
 from .challenges import issue_challenge
 from .models import HolderKeyEnrollment
-from .services import enrol_device
+from .services import device_summary, enrol_device
 
 
 def device_json(enrollment: HolderKeyEnrollment) -> dict:
@@ -56,10 +56,12 @@ class _EnrolRequest(serializers.Serializer):
         required=False,
         default=list,
     )
+    replace_existing = serializers.BooleanField(required=False, default=False)
 
 
 class EnrolView(APIView):
-    """Enrols this phone's device key (proof of possession + attestation)."""
+    """Enrols (or re-links) this phone's device key, optionally moving the
+    wallet here from another phone."""
 
     throttle_scope = "device_enrol"
 
@@ -68,7 +70,12 @@ class EnrolView(APIView):
         body.is_valid(raise_exception=True)
         outcome = enrol_device(request.user, **body.validated_data)
         return Response(
-            device_json(outcome.enrollment),
+            {
+                **device_json(outcome.enrollment),
+                "replaced_device": device_summary(outcome.replaced)
+                if outcome.replaced
+                else None,
+            },
             status=status.HTTP_201_CREATED if outcome.created else status.HTTP_200_OK,
         )
 

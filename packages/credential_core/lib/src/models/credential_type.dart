@@ -67,6 +67,29 @@ extension CredentialTypeClaimSchema on CredentialType {
   }
 }
 
+/// Works out which credential type a set of claims belongs to, since the
+/// format carries no separate type identifier: Residence credentials have
+/// `hostel_name`; otherwise the `role` value tells Student from Faculty/Staff.
+/// Returns null when the claims do not identify a type (for example a
+/// presentation that reveals only `photo_hash`).
+CredentialType? credentialTypeForClaims(Map<String, Object?> claims) {
+  if (claims.containsKey('hostel_name') || claims.containsKey('room_number')) {
+    return CredentialType.residence;
+  }
+  final role = claims['role'];
+  for (final type in CredentialType.values) {
+    if (type.allowedRoles.contains(role)) return type;
+  }
+  if (claims.keys.any(
+    (name) => const {'degree', 'branch', 'current_year', 'enrolment_number'}
+        .contains(name),
+  )) {
+    return CredentialType.student;
+  }
+  if (claims.containsKey('designation')) return CredentialType.facultyStaff;
+  return null;
+}
+
 bool _isSha256Base64Url(String value) {
   if (value.length != 43 || !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
     return false;

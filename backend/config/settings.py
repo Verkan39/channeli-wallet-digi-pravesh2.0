@@ -87,6 +87,10 @@ CELERY_RESULT_BACKEND = REDIS_URL
 CELERY_TASK_ALWAYS_EAGER = env.bool("CELERY_TASK_ALWAYS_EAGER", default=False)
 CELERY_TIMEZONE = "UTC"
 CELERY_BEAT_SCHEDULE = {
+    "resign-status-lists": {
+        "task": "issuer.status.publish_all_status_lists",
+        "schedule": env.int("STATUS_LIST_RESIGN_MINUTES", default=60) * 60,
+    },
     "refresh-eligibility": {
         "task": "issuer.issuance.refresh_eligibility",
         "schedule": 24 * 60 * 60,  # seconds
@@ -165,6 +169,20 @@ STATUS_LIST_SLOT_REUSE_DAYS = env.int("STATUS_LIST_SLOT_REUSE_DAYS", default=7)
 STATUS_LIST_MAX_FILL = env.float("STATUS_LIST_MAX_FILL", default=0.8)
 # Log a warning above this fill.
 STATUS_LIST_WARN_FILL = env.float("STATUS_LIST_WARN_FILL", default=0.5)
+# Publishing: re-sign at least this often so iat stays fresh (verifiers reject
+# lists signed more than 24 hours ago).
+STATUS_LIST_RESIGN_MINUTES = env.int("STATUS_LIST_RESIGN_MINUTES", default=60)
+STATUS_LIST_TTL_SECONDS = env.int("STATUS_LIST_TTL_SECONDS", default=86400)
+# HTTP caching of /status/<id>; gates sync every 15 minutes, so keep it short.
+STATUS_LIST_CACHE_SECONDS = env.int("STATUS_LIST_CACHE_SECONDS", default=300)
+# After a revocation, wait this long so a burst is published once.
+STATUS_LIST_PUBLISH_DEBOUNCE_SECONDS = env.int(
+    "STATUS_LIST_PUBLISH_DEBOUNCE_SECONDS", default=10
+)
+# /healthz reports a list as stale when its newest signature is older.
+STATUS_LIST_STALE_AFTER_MINUTES = env.int(
+    "STATUS_LIST_STALE_AFTER_MINUTES", default=120
+)
 JWKS_CACHE_SECONDS = env.int("JWKS_CACHE_SECONDS", default=300)
 # Directory holding local (development) signing key files. Keys are referenced
 # by file name only, so the same database works natively and in Docker, where
@@ -194,6 +212,15 @@ ENROLMENT_CHALLENGE_TTL_SECONDS = env.int(
     "ENROLMENT_CHALLENGE_TTL_SECONDS", default=300
 )
 ENROLMENT_IAT_SKEW_SECONDS = env.int("ENROLMENT_IAT_SKEW_SECONDS", default=300)
+# Moving the wallet to a new phone (enrolling with `replace_existing`) revokes
+# the old phone. The Channel i sign-in is the proof of ownership, so it must be
+# recent, and a person can move at most once per cooldown period.
+DEVICE_REPLACEMENT_FRESH_SIGNIN_MINUTES = env.int(
+    "DEVICE_REPLACEMENT_FRESH_SIGNIN_MINUTES", default=10
+)
+DEVICE_REPLACEMENT_COOLDOWN_HOURS = env.int(
+    "DEVICE_REPLACEMENT_COOLDOWN_HOURS", default=24
+)
 # "record": always enrol and store the attestation result;
 # "require_hardware": refuse keys not proven to be hardware-backed, generated
 # on the device by the genuine wallet, and requiring per-use user auth.

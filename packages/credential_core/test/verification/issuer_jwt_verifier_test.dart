@@ -268,6 +268,34 @@ void main() {
       expect(result.outcome.failure, VerificationFailure.expired);
     });
 
+    test('allows a credential issued within 30 seconds in the future',
+        () async {
+      final result = await verifier.verify(
+        compactJwt: _signedJwt(claimOverrides: {
+          'iat': _testIssuedAt + 20,
+          'exp': _testIssuedAt + 86400,
+        }),
+        trustedKeys: [_publicJwk],
+        expectedIssuer: 'channel-i',
+      );
+
+      expect(result.isValid, isTrue);
+    });
+
+    test('can leave the validity period to the caller', () async {
+      final result = await verifier.verify(
+        compactJwt: _signedJwt(claimOverrides: {
+          'iat': _testIssuedAt - 86400,
+          'exp': _testIssuedAt,
+        }),
+        trustedKeys: [_publicJwk],
+        expectedIssuer: 'channel-i',
+        checkValidityPeriod: false,
+      );
+
+      expect(result.isValid, isTrue);
+    });
+
     test('rejects a credential issued in the future', () async {
       final result = await verifier.verify(
         compactJwt: _signedJwt(claimOverrides: {

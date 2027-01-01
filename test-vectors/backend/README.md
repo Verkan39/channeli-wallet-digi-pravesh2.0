@@ -15,5 +15,7 @@ the issuer and `credential_core` agree.
   graduate and the guest).
 - `photos/` holds each person's display picture; `photo_hash` is the SHA-256
   of those exact bytes.
-- Every credential uses Status List index 0, which is valid in
-  `../valid/status_list.txt`.
+- `status_list.txt` is a Status List signed by the backend's own builder
+  (`issuer/status/builder.py`). Each credential has its own index; Kabir's
+  Residence credential is revoked in it, so verifying a presentation of that
+  credential must report `revoked` and every other one must pass.

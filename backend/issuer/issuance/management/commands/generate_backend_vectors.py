@@ -13,8 +13,14 @@ from issuer.issuance.testkeys import (
     vector_issuer_signer,
     vectors_dir,
 )
+from issuer.status.builder import sign_status_list
 
 GENERATED_PATTERNS = ("*.txt", "*.json", "*.png", "README.md")
+# The backend-signed Status List these credentials point to.
+STATUS_LIST_PATH = "/status/backend"
+STATUS_LIST_SIZE = 2**20
+# This credential is revoked in that list, to prove revocation end to end.
+REVOKED_SLOT = ("ciw-demo-kabir", "residence")
 
 
 class Command(BaseCommand):
@@ -44,17 +50,26 @@ class Command(BaseCommand):
         for stale in (out / "photos").glob("*.png"):
             stale.unlink()
 
+        status_list_uri = reference["issuer"].rstrip("/") + STATUS_LIST_PATH
+        revoked_indexes: list[int] = []
+        index = 0
         people = []
         for demo in demo_data.DEMO_PEOPLE:
             photo = demo_data.avatar_png(demo)
             (out / "photos" / f"{demo.user_id}.png").write_bytes(photo)
             entries = []
             for draft in credentials_for(demo.to_attributes(photo)):
+                # Distinct, spread-out indexes, as random allocation gives.
+                index += 1
+                status_index = (index * 7919) % STATUS_LIST_SIZE
+                revoked = (demo.user_id, draft.slot) == REVOKED_SLOT
+                if revoked:
+                    revoked_indexes.append(status_index)
                 credential = build_credential(
                     draft,
                     holder_jwk=holder,
-                    status_list_uri=reference["status_list_uri"],
-                    status_list_index=0,
+                    status_list_uri=status_list_uri,
+                    status_list_index=status_index,
                     signer=signer,
                     issuer=reference["issuer"],
                     lifetime=timedelta(days=30),
@@ -69,6 +84,8 @@ class Command(BaseCommand):
                         "credential_type": str(draft.credential_type),
                         "jti": credential.jti,
                         "claims": draft.claims,
+                        "status_list_index": status_index,
+                        "revoked": revoked,
                         "utf8_bytes": len(credential.compact.encode()),
                     }
                 )
@@ -81,12 +98,27 @@ class Command(BaseCommand):
                 }
             )
 
+        status_list_signed_at = verification_time - timedelta(minutes=10)
+        status_list = sign_status_list(
+            uri=status_list_uri,
+            size=STATUS_LIST_SIZE,
+            revoked_indexes=revoked_indexes,
+            signer=signer,
+            issuer=reference["issuer"],
+            issued_at=status_list_signed_at,
+            ttl_seconds=86400,
+        )
+        (out / "status_list.txt").write_text(status_list + "\n")
+
         metadata = {
             "generated_by": "backend: manage.py generate_backend_vectors",
             "issuer": reference["issuer"],
             "issuer_kid": signer.kid,
-            "status_list_uri": reference["status_list_uri"],
-            "status_list": "valid/status_list.txt",
+            "status_list_uri": status_list_uri,
+            "status_list": "backend/status_list.txt",
+            "status_list_signed_at": status_list_signed_at.isoformat().replace(
+                "+00:00", "Z"
+            ),
             "verification_time": reference["verification_time"],
             "status_list_retrieved_at": reference["status_list_retrieved_at"],
             "audience": reference["audience"],
@@ -117,6 +149,8 @@ the issuer and `credential_core` agree.
   graduate and the guest).
 - `photos/` holds each person's display picture; `photo_hash` is the SHA-256
   of those exact bytes.
-- Every credential uses Status List index 0, which is valid in
-  `../valid/status_list.txt`.
+- `status_list.txt` is a Status List signed by the backend's own builder
+  (`issuer/status/builder.py`). Each credential has its own index; Kabir's
+  Residence credential is revoked in it, so verifying a presentation of that
+  credential must report `revoked` and every other one must pass.
 """

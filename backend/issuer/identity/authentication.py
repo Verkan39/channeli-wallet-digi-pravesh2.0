@@ -14,6 +14,28 @@ from .sessions import TOKEN_PREFIX, hash_token
 _LAST_SEEN_WRITE_INTERVAL = timedelta(minutes=1)
 
 
+_ENDED_DETAIL = {
+    "device_replaced": "Your wallet was moved to another phone. If this wasn't "
+    "you, change your Channel i password and contact the admin.",
+    "device_revoked": "This phone was removed from your wallet.",
+    "logout": "You signed out.",
+    "expired": "Your session expired. Sign in again.",
+}
+
+
+class SessionEnded(AuthenticationFailed):
+    """A real session that was revoked or has expired. Unlike an unknown
+    token, it says why, so the wallet can explain what happened."""
+
+    def __init__(self, reason: str, ended_at) -> None:
+        super().__init__(
+            _ENDED_DETAIL.get(reason, "This session has ended. Sign in again."),
+            code="session_ended",
+        )
+        self.error_code = "session_ended"
+        self.extra = {"reason": reason, "ended_at": ended_at.isoformat()}
+
+
 @dataclass(frozen=True)
 class WalletPrincipal:
     """The signed-in wallet user, set as `request.user` on wallet API calls."""
@@ -53,8 +75,12 @@ class WalletSessionAuthentication(BaseAuthentication):
             .first()
         )
         now = timezone.now()
-        if session is None or not session.is_active(now):
+        if session is None:
             raise AuthenticationFailed("Invalid or expired session.")
+        if session.revoked_at is not None:
+            raise SessionEnded(session.revoke_reason or "revoked", session.revoked_at)
+        if not session.is_active(now):
+            raise SessionEnded("expired", session.expires_at)
         if (
             session.last_seen_at is None
             or now - session.last_seen_at > _LAST_SEEN_WRITE_INTERVAL

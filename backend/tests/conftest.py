@@ -90,6 +90,61 @@ def issuer_key(key_dir, db):
 
 
 @pytest.fixture
+def make_credential(issuer_key):
+    """Creates credential rows directly, for Status List tests."""
+    import uuid
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from issuer.devices.models import HolderKeyEnrollment
+    from issuer.identity.models import Person
+    from issuer.issuance.models import Credential
+    from issuer.jose import jwk_thumbprint, public_jwk
+    from issuer.signing.models import IssuerSigningKey
+
+    person = Person.objects.create(channel_i_subject="status-list-test")
+    jwk = public_jwk(ec.generate_private_key(ec.SECP256R1()).public_key())
+    enrollment = HolderKeyEnrollment.objects.create(
+        person=person,
+        platform="android",
+        public_jwk=jwk,
+        key_thumbprint=jwk_thumbprint(jwk),
+    )
+    key = IssuerSigningKey.objects.get(state="active")
+
+    def make(status_list, index, *, expires_in=timedelta(days=30)):
+        now = timezone.now()
+        return Credential.objects.create(
+            jti=str(uuid.uuid4()),
+            person=person,
+            enrollment=enrollment,
+            slot="student",
+            credential_type="student",
+            issuer_key=key,
+            issued_at=now - timedelta(days=1),
+            expires_at=now + expires_in,
+            status_list=status_list,
+            status_list_index=index,
+            claims_mac="0" * 64,
+        )
+
+    return make
+
+
+@pytest.fixture
+def celery_eager():
+    """Runs Celery tasks inline, as a worker would, without a broker."""
+    from config.celery import app
+
+    previous = app.conf.task_always_eager, app.conf.task_eager_propagates
+    app.conf.task_always_eager = True
+    app.conf.task_eager_propagates = True
+    yield
+    app.conf.task_always_eager, app.conf.task_eager_propagates = previous
+
+
+@pytest.fixture
 def enrolled(wallet, settings, issuer_key):
     """Aarav signed in on a phone with an enrolled device key."""
     wallet.sign_in("ciw-demo-aarav")

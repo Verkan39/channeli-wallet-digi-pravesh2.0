@@ -83,7 +83,26 @@ def _create_status_list() -> StatusList:
     )
     status_list.uri = f"{settings.ISSUER_ID.rstrip('/')}/status/{status_list.pk}"
     status_list.save(update_fields=["uri"])
+    # Publish right after commit, without the revocation debounce or a worker,
+    # so the URI works before any credential pointing at it reaches a gate.
+    transaction.on_commit(
+        lambda status_list_id=status_list.pk: _publish_new_list(status_list_id),
+        robust=True,
+    )
     logger.info(
         "Created Status List %s with %d slots.", status_list.uri, status_list.size
     )
     return status_list
+
+
+def _publish_new_list(status_list_id: int) -> None:
+    from .builder import publish_status_list
+    from .tasks import schedule_publish
+
+    try:
+        publish_status_list(status_list_id)
+    except Exception:
+        logger.exception(
+            "Could not publish new Status List %s now; queued instead.", status_list_id
+        )
+        schedule_publish([status_list_id])

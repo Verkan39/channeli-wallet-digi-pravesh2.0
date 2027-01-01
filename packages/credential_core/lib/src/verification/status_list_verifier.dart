@@ -14,7 +14,11 @@ class StatusListVerifier {
     this.maxOfflineAge = const Duration(hours: 24),
     this.maxTokenAge = const Duration(hours: 24),
     this.allowedFutureClockSkew = const Duration(seconds: 30),
+    this.maxDecompressedBytes = defaultMaxDecompressedBytes,
   });
+
+  /// 2 MiB, i.e. 16,777,216 one-bit slots: 16 times the issuer's list size.
+  static const int defaultMaxDecompressedBytes = 2 * 1024 * 1024;
 
   final JwsVerifier jwsVerifier;
   final Clock clock;
@@ -32,6 +36,11 @@ class StatusListVerifier {
 
   /// Tolerance for small clock differences in the Status List `iat`.
   final Duration allowedFutureClockSkew;
+
+  /// Largest bitstring the verifier will inflate. Decompression stops as soon
+  /// as this is exceeded, so a corrupted or hostile list (a "zip bomb") cannot
+  /// exhaust the gate phone's memory; such a list is reported as malformed.
+  final int maxDecompressedBytes;
 
   Future<VerificationOutcome> verify({
     required String? compactStatusListJwt,
@@ -168,7 +177,7 @@ class StatusListVerifier {
     late final int status;
     try {
       final compressed = _decodeBase64Url(encodedList, 'status_list.lst');
-      final decompressed = ZLibDecoder().convert(compressed);
+      final decompressed = _inflateWithLimit(compressed, maxDecompressedBytes);
       final availableIndexCount = decompressed.length * 8 ~/ bits;
       if (statusIndex >= availableIndexCount) {
         return const VerificationOutcome.invalid(
@@ -271,4 +280,34 @@ bool _isUsablePublicJwk(Map<String, Object?> jwk) {
   } catch (_) {
     return false;
   }
+}
+
+/// Inflates zlib data chunk by chunk, failing once the output exceeds
+/// [maxBytes] instead of materialising the whole result first.
+List<int> _inflateWithLimit(List<int> compressed, int maxBytes) {
+  final output = _LimitedBytesSink(maxBytes);
+  final input = ZLibDecoder().startChunkedConversion(output);
+  input.add(compressed);
+  input.close();
+  return output.bytes;
+}
+
+class _LimitedBytesSink implements Sink<List<int>> {
+  _LimitedBytesSink(this.maxBytes);
+
+  final int maxBytes;
+  final BytesBuilder _builder = BytesBuilder(copy: false);
+
+  List<int> get bytes => _builder.takeBytes();
+
+  @override
+  void add(List<int> chunk) {
+    if (_builder.length + chunk.length > maxBytes) {
+      throw const FormatException('Status List bitstring is too large.');
+    }
+    _builder.add(chunk);
+  }
+
+  @override
+  void close() {}
 }

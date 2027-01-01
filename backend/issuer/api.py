@@ -42,10 +42,10 @@ def exception_handler(exc, context):
     if response is None:
         return None
     extra = {}
-    if isinstance(exc, ApiError):
+    if hasattr(exc, "error_code"):  # ApiError, or an error shaped like it
         code = exc.error_code
         detail = str(exc.detail)
-        extra = exc.extra
+        extra = getattr(exc, "extra", {})
     elif isinstance(exc, ValidationError):
         code = "invalid_request"
         detail = _flatten(exc.detail)

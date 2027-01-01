@@ -99,6 +99,7 @@ class CredentialRevocation(models.Model):
         DATA_CHANGED = "data_changed", "The person's data changed"
         NO_LONGER_ELIGIBLE = "no_longer_eligible", "No longer eligible"
         DEVICE_REVOKED = "device_revoked", "The device was revoked"
+        DEVICE_REPLACED = "device_replaced", "The wallet moved to another phone"
 
     credential = models.OneToOneField(
         Credential,

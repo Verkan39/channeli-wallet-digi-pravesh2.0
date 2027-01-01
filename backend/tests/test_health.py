@@ -20,7 +20,12 @@ def test_healthz_ok_when_database_and_redis_respond(client, monkeypatch):
     response = client.get("/healthz")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "database": "ok", "redis": "ok"}
+    assert response.json() == {
+        "status": "ok",
+        "database": "ok",
+        "redis": "ok",
+        "status_lists": "none",
+    }
 
 
 @pytest.mark.django_db

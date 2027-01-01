@@ -9,6 +9,7 @@ can be tried before the Flutter app exists:
     uv run python tools/try_wallet.py enrol [--new-key] [--fake-attestation]
     uv run python tools/try_wallet.py enrol --platform ios
     uv run python tools/try_wallet.py --profile p2 enrol --use-key-of default
+    uv run python tools/try_wallet.py --profile p2 enrol --replace   # move here
     uv run python tools/try_wallet.py replay                 # resend the last proof
     uv run python tools/try_wallet.py devices
     uv run python tools/try_wallet.py sync [--lost]   # get or renew credentials
@@ -253,6 +254,9 @@ def cmd_enrol(wallet: Wallet, args) -> None:
             step("Generated a new test device key")
     proof = wallet.proof(key, nonce, args.audience)
     body = {"proof": proof, "platform": args.platform}
+    if args.replace:
+        body["replace_existing"] = True
+        step("Asking to move the wallet here from the currently active phone")
     if args.fake_attestation:
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
         from tests.attestation_fixtures import FakeAttestationRoot, build_chain
@@ -273,6 +277,8 @@ def cmd_enrol(wallet: Wallet, args) -> None:
         step(f"Saved the enrolled device key in {wallet.key_path}")
     elif is_new:
         step("Enrolment refused; the new key was discarded")
+    if data.get("error") == "device_already_enrolled":
+        step("Another phone is active. Run `enrol --replace` to move the wallet here.")
 
 
 def cmd_replay(wallet: Wallet, args) -> None:
@@ -351,6 +357,11 @@ def main() -> None:
     enrol.add_argument("--platform", default="android", choices=["android", "ios"])
     enrol.add_argument(
         "--use-key-of", metavar="PROFILE", help="Reuse another profile's key."
+    )
+    enrol.add_argument(
+        "--replace",
+        action="store_true",
+        help="Move the wallet to this phone; the active phone stops working.",
     )
     commands.add_parser("replay")
     commands.add_parser("devices")

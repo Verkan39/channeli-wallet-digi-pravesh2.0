@@ -1,20 +1,14 @@
 import logging
-import uuid
 from datetime import timedelta
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ec
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from issuer.devices.models import HolderKeyEnrollment
-from issuer.identity.models import Person
 from issuer.issuance.claim_rules import CredentialType
 from issuer.issuance.claims import CredentialDraft
 from issuer.issuance.claims_mac import claims_mac
-from issuer.issuance.models import Credential, CredentialRevocation
-from issuer.jose import jwk_thumbprint, public_jwk
-from issuer.signing.models import IssuerSigningKey
+from issuer.issuance.models import CredentialRevocation
 from issuer.status.allocation import (
     StatusListFull,
     current_status_list,
@@ -24,37 +18,6 @@ from issuer.status.allocation import (
 from issuer.status.models import StatusList
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def make_credential(issuer_key):
-    person = Person.objects.create(channel_i_subject="allocation-test")
-    jwk = public_jwk(ec.generate_private_key(ec.SECP256R1()).public_key())
-    enrollment = HolderKeyEnrollment.objects.create(
-        person=person,
-        platform="android",
-        public_jwk=jwk,
-        key_thumbprint=jwk_thumbprint(jwk),
-    )
-    key = IssuerSigningKey.objects.get(state="active")
-
-    def make(status_list, index, *, expires_in=timedelta(days=30)):
-        now = timezone.now()
-        return Credential.objects.create(
-            jti=str(uuid.uuid4()),
-            person=person,
-            enrollment=enrollment,
-            slot="student",
-            credential_type="student",
-            issuer_key=key,
-            issued_at=now - timedelta(days=1),
-            expires_at=now + expires_in,
-            status_list=status_list,
-            status_list_index=index,
-            claims_mac="0" * 64,
-        )
-
-    return make
 
 
 def small_list(size: int) -> StatusList:

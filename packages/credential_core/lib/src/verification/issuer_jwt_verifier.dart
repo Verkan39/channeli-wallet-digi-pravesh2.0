@@ -6,6 +6,21 @@ import '../models/verification_outcome.dart';
 import '../services/clock.dart';
 import '../services/jws_crypto.dart';
 
+/// The credential validity check: `notYetValid` if issued more than
+/// [allowedFutureSkew] in the future, `expired` at or after `exp`, else null.
+VerificationFailure? validityFailure(
+  CredentialEnvelope envelope, {
+  required DateTime now,
+  Duration allowedFutureSkew = const Duration(seconds: 30),
+}) {
+  final utcNow = now.toUtc();
+  if (envelope.issuedAt.isAfter(utcNow.add(allowedFutureSkew))) {
+    return VerificationFailure.notYetValid;
+  }
+  if (!envelope.expiresAt.isAfter(utcNow)) return VerificationFailure.expired;
+  return null;
+}
+
 /// A compact JWT whose ES256 signature has been verified against a trusted key.
 class VerifiedIssuerJwt {
   VerifiedIssuerJwt({
@@ -54,15 +69,26 @@ class IssuerJwtVerifier {
   const IssuerJwtVerifier({
     this.jwsVerifier = const JoseEs256JwsVerifier(),
     this.clock = const SystemClock(),
+    this.allowedFutureSkew = const Duration(seconds: 30),
   });
 
   final JwsVerifier jwsVerifier;
   final Clock clock;
 
+  /// How far in the future a credential's `iat` may be, so a verifier whose
+  /// clock runs slightly behind the issuer's still accepts a fresh credential.
+  final Duration allowedFutureSkew;
+
+  /// Verifies the signature and envelope.
+  ///
+  /// With [checkValidityPeriod] false, `iat`/`exp` are left to the caller:
+  /// presentation verification checks expiry later, in the order the
+  /// assignment specifies (after the holder proof and its freshness).
   Future<IssuerJwtVerificationResult> verify({
     required String compactJwt,
     required Iterable<Map<String, Object?>> trustedKeys,
     required String expectedIssuer,
+    bool checkValidityPeriod = true,
   }) async {
     late final _ParsedJwt parsed;
     try {
@@ -146,14 +172,13 @@ class IssuerJwtVerifier {
       return IssuerJwtVerificationResult.invalid(VerificationFailure.malformed);
     }
 
-    final now = clock.now().toUtc();
-    if (envelope.issuedAt.isAfter(now)) {
-      return IssuerJwtVerificationResult.invalid(
-        VerificationFailure.notYetValid,
+    if (checkValidityPeriod) {
+      final failure = validityFailure(
+        envelope,
+        now: clock.now(),
+        allowedFutureSkew: allowedFutureSkew,
       );
-    }
-    if (!envelope.expiresAt.isAfter(now)) {
-      return IssuerJwtVerificationResult.invalid(VerificationFailure.expired);
+      if (failure != null) return IssuerJwtVerificationResult.invalid(failure);
     }
 
     return IssuerJwtVerificationResult.valid(

@@ -96,6 +96,12 @@ for anything real.
 - `preview_credentials` refuses to run with `DEBUG` off.
 - Register the issuer as a **Channel i OAuth application** with IMG early;
   it depends on their review **(later)**.
+- **The Channel i sign-in is the proof of phone ownership**: a new phone can
+  take over the wallet on its own. So the Omniport provider must make the
+  user **enter their password again** at every wallet sign-in (OAuth
+  `prompt=login`, or `max_age=0` if Omniport supports it), never reuse a
+  browser session that is already signed in **(later)**. Ask IMG whether
+  Channel i can add two-factor sign-in; it would protect the wallet too.
 
 ## 7. Devices and attestation
 
@@ -104,6 +110,8 @@ for anything real.
 | `ATTESTATION_POLICY` | `require_hardware` once the wallet app is signed and ready | `record` |
 | `WALLET_ANDROID_PACKAGES` | The confirmed release application IDs | `com.img.channeliwallet.stage`, `.prod` |
 | `WALLET_ANDROID_CERT_DIGESTS` | SHA-256 (hex) of the wallet's **release** signing certificate | Empty ("not configured") |
+| `DEVICE_REPLACEMENT_FRESH_SIGNIN_MINUTES` | 10 | 10 |
+| `DEVICE_REPLACEMENT_COOLDOWN_HOURS` | 24 | 24 (0 to test repeated moves) |
 
 - Sign the wallet's release builds with a **real release key**, kept safe.
   The current Digi Pravesh app signs release builds with the debug key; that
@@ -112,6 +120,9 @@ for anything real.
 - Keep `issuer/devices/data/google_roots.pem` up to date when Google
   publishes new attestation roots. Google's post-quantum root (ML-DSA) cannot
   be pinned yet; chains ending there show `untrusted_root`.
+- Watch phone moves in the device admin (`replaced_by`). More than one move
+  for the same person within a few days deserves a look; the admin can revoke
+  the new phone, and the student should change their Channel i password.
 - Load Google's revocation list once at deploy
   (`manage.py refresh_attestation_status`); Celery beat refreshes it every
   six hours.
@@ -124,7 +135,8 @@ Both a Celery **worker** and **beat** must run in production:
 |---|---|---|
 | `refresh_eligibility` | daily | Graduates and changed data are revoked only when their wallet syncs |
 | `refresh_attestation_status` | every 6 hours | New enrolments show `revocation_status_unknown` after 48 hours |
-| Status List re-signing **(later, M5)** | hourly | **All verifiers fail closed after 24 hours** |
+| `publish_all_status_lists` (Status List re-signing) | hourly | **All verifiers fail closed after 24 hours** |
+| `publish_status_list` (after each revocation) | ~10 s after the revocation commits | Revocations wait for the hourly re-sign (up to an hour late) |
 
 Gate apps sync the Status List every 15 minutes while online, so a revocation
 reaches online gates within about 20 minutes. Keep `/status/<id>` caching short
@@ -132,6 +144,11 @@ reaches online gates within about 20 minutes. Keep `/status/<id>` caching short
 
 Monitor the worker and beat. The Status List re-signing makes the issuer a
 dependency of every gate: an outage longer than 24 hours stops verification.
+Point your uptime monitoring at `/healthz`: it returns `503` with
+`"status_lists": "stale"` once a list has gone two hours without a new
+signature, leaving about 22 hours to fix it before gates fail closed. The
+admin's **Status lists** page shows the same, and **Publish now** (or
+`manage.py publish_status_lists`) re-signs by hand.
 
 ## 9. Admin access
 

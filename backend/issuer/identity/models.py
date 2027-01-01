@@ -20,15 +20,39 @@ class Person(models.Model):
 
 
 class WalletSession(models.Model):
-    """A wallet API session. Only the SHA-256 of the bearer token is stored."""
+    """A wallet API session. Only the SHA-256 of the bearer token is stored.
+
+    A session belongs to one phone: `enrollment` is set when the phone using
+    this session enrols (or re-links) its device key, and credential sync
+    always works with that device, never with "the person's device".
+    """
+
+    class RevokeReason(models.TextChoices):
+        LOGOUT = "logout", "Signed out"
+        ADMIN = "admin", "Revoked by an admin"
+        DEVICE_REPLACED = "device_replaced", "The wallet moved to another phone"
+        DEVICE_REVOKED = "device_revoked", "The device was revoked"
+        NOT_ELIGIBLE = "not_eligible", "No longer eligible for any credential"
 
     person = models.ForeignKey(
         Person, on_delete=models.CASCADE, related_name="wallet_sessions"
+    )
+    enrollment = models.ForeignKey(
+        "devices.HolderKeyEnrollment",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="sessions",
+        help_text="The device key of the phone using this session, once it "
+        "has enrolled or re-linked one.",
     )
     token_hash = models.CharField(max_length=64, unique=True)
     created_at = models.DateTimeField(default=timezone.now)
     expires_at = models.DateTimeField()
     revoked_at = models.DateTimeField(null=True, blank=True)
+    revoke_reason = models.CharField(
+        max_length=32, choices=RevokeReason.choices, blank=True
+    )
     last_seen_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:

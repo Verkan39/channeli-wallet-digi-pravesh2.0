@@ -86,10 +86,13 @@ class PresentationProofVerifier {
       );
     }
 
+    // Expiry is checked by PresentationVerifier after the holder proof and
+    // its freshness, in the order the assignment specifies.
     final issuerResult = await issuerJwtVerifier.verify(
       compactJwt: presentation.issuerSignedJwt,
       trustedKeys: trustedIssuerKeys,
       expectedIssuer: expectedIssuer,
+      checkValidityPeriod: false,
     );
     if (!issuerResult.isValid) {
       return PresentationProofVerificationResult.invalid(

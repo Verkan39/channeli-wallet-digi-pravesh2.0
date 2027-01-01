@@ -113,7 +113,7 @@ class IssuedCredentialVerifier {
       return _invalid(VerificationFailure.malformed);
     }
 
-    final type = _credentialType(claims);
+    final type = credentialTypeForClaims(claims);
     if (type == null) return _invalid(VerificationFailure.malformed);
     try {
       claims.forEach(type.validateClaimValue);
@@ -130,18 +130,6 @@ class IssuedCredentialVerifier {
       ),
     );
   }
-}
-
-/// Works out the credential type from its claims, since the format carries no
-/// separate type identifier: Residence credentials have `hostel_name`; the
-/// `role` value distinguishes Student from Faculty/Staff.
-CredentialType? _credentialType(Map<String, Object?> claims) {
-  if (claims.containsKey('hostel_name')) return CredentialType.residence;
-  final role = claims['role'];
-  for (final type in CredentialType.values) {
-    if (type.allowedRoles.contains(role)) return type;
-  }
-  return null;
 }
 
 bool _sameSet(Set<String> a, Set<String> b) =>

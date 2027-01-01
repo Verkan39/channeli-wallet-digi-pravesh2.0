@@ -115,6 +115,7 @@ Full request, response, and error details are in [API.md](API.md).
 | `POST /api/auth/token`, `POST /api/auth/logout` | Exchange the one-time code for a wallet session; end it. |
 | `POST /api/devices/challenge`, `POST /api/devices/enrol`, `GET /api/devices` | Enrol the phone's device key with a proof of possession and Android key attestation; list devices. |
 | `POST /api/credentials/sync`, `GET /api/me` | Issue, renew, and retire the person's credentials for their device; the wallet home screen. |
+| `GET /status/<id>` | The signed Token Status List (revocation bitstring). |
 | `/admin/` | Django admin: signing keys (read-only), seeded people, wallet sessions, devices, credentials (with revoke actions), and Status Lists (fill level). |
 
 ### Trying it with the command-line wallet
@@ -125,6 +126,11 @@ Full request, response, and error details are in [API.md](API.md).
 uv run python tools/try_wallet.py all --subject ciw-demo-aarav   # sign in, enrol, sync
 uv run python tools/try_wallet.py sync                           # renewals and changes
 uv run python tools/try_wallet.py me
+
+# A second phone taking over the wallet (needs a fresh sign-in):
+uv run python tools/try_wallet.py --profile p2 signin --subject ciw-demo-aarav
+uv run python tools/try_wallet.py --profile p2 enrol --replace
+uv run python tools/try_wallet.py sync          # the first phone: 401 session_ended
 ```
 
 ### Trying sign-in by hand
@@ -197,8 +203,21 @@ of expiry. Revocation happens automatically:
 | The person's data for a slot changed | the old one (a new one is issued) | kept |
 | No longer eligible for one slot | that one | kept |
 | Eligible for nothing (graduated, left) | all | revoked |
-| Device revoked | all on that device | revoked |
+| Device revoked by an admin | all on that device | revoked |
+| Wallet moved to a new phone | all on the old phone | revoked, except the new phone's |
 | Admin revokes a credential | that one | kept |
+
+### Changing phones
+
+A person can move their wallet to a new phone themselves: the Channel i
+sign-in is the proof of ownership. The new phone signs in, sees the other
+phone in `GET /api/me`, asks the user, and enrols with `replace_existing`.
+The old phone, its credentials, and every other session are revoked in the
+same transaction, and the old phone is told why (`401 session_ended`,
+`reason: device_replaced`). The move needs a sign-in from the last 10 minutes
+and is allowed once per 24 hours; `replaced_by` on the old device is the audit
+trail. Each session is linked to its own phone, so a signed-in phone that has
+not enrolled never receives credentials. Details: API.md, "Changing phones".
 
 A daily Celery task (`refresh_eligibility`) applies the data-change and
 eligibility revocations even for people whose wallet never syncs. Only
@@ -209,6 +228,28 @@ Each credential holds a random slot in one Status List of 2^20 slots until a
 week after it expires; the slot is then reused. The capacity argument (one
 list holds the whole campus at about 13% fill in the worst case) is in the
 credential format document.
+
+### Status List publishing
+
+The signed list is served at `GET /status/<id>`. It is re-signed:
+
+- about 10 seconds after any revocation (a Celery task queued when the
+  revocation commits; bursts are published once),
+- every hour by Celery beat, even with no changes, because verifiers reject
+  a list signed more than 24 hours ago,
+- immediately when a new list is created.
+
+**Celery must run** for revocations to be published promptly: `docker compose
+up -d worker beat`, or `uv run celery -A config worker` and `uv run celery -A
+config beat`. Without a worker, publish by hand:
+
+```sh
+uv run python manage.py publish_status_lists
+```
+
+The admin's **Status lists** page shows each list's version, when it was last
+signed (red when stale), and a **Publish now** action. `/healthz` reports
+`status_lists: stale` (503) if a list has not been signed for two hours.
 
 The `degree` claim is the degree name (`B.Tech`, `M.Tech`, `BS-MS`, ...); this
 is to be confirmed against the real Channel i OAuth response.
@@ -236,6 +277,8 @@ All settings come from environment variables (see `.env.example`).
 | `LOGIN_CODE_TTL_SECONDS` | One-time login code lifetime (default 60). |
 | `ENROLMENT_CHALLENGE_TTL_SECONDS`, `ENROLMENT_IAT_SKEW_SECONDS` | Challenge lifetime and allowed proof clock difference (default 300 each). |
 | `ATTESTATION_POLICY` | `record` (default) or `require_hardware`. |
+| `DEVICE_REPLACEMENT_FRESH_SIGNIN_MINUTES` | How recent the sign-in must be to move the wallet to a new phone (default 10). |
+| `DEVICE_REPLACEMENT_COOLDOWN_HOURS` | Minimum time between two moves to a new phone (default 24). |
 | `WALLET_ANDROID_PACKAGES` | Genuine wallet application IDs (default `com.img.channeliwallet.stage`, `.prod`). |
 | `WALLET_ANDROID_CERT_DIGESTS` | SHA-256 (hex) of the wallet's release signing certificate; empty means the app check is not configured. |
 | `ATTESTATION_ROOTS_FILE`, `ATTESTATION_STATUS_URL`, `ATTESTATION_STATUS_MAX_AGE_HOURS` | Pinned roots, Google's revocation list URL, and how old the cached list may be (48 h). |
@@ -244,3 +287,7 @@ All settings come from environment variables (see `.env.example`).
 | `CLAIMS_MAC_KEY` | Key for the claims hash that detects changed data. **Set it in production**: if it changes, every credential looks changed and is reissued. Derived from `SECRET_KEY` when unset. |
 | `STATUS_LIST_SIZE`, `STATUS_LIST_SLOT_REUSE_DAYS` | Slots per Status List (2^20) and days after expiry before a slot is reused (7). |
 | `STATUS_LIST_WARN_FILL`, `STATUS_LIST_MAX_FILL` | Log a warning above 50% fill; start a new list above 80% (a safety net). |
+| `STATUS_LIST_RESIGN_MINUTES`, `STATUS_LIST_TTL_SECONDS` | Re-sign interval (60) and the token's `ttl` (86400). |
+| `STATUS_LIST_CACHE_SECONDS` | `Cache-Control` max-age of `/status/<id>` (300; gates sync every 15 minutes). |
+| `STATUS_LIST_PUBLISH_DEBOUNCE_SECONDS` | Delay after a revocation so a burst is published once (10). |
+| `STATUS_LIST_STALE_AFTER_MINUTES` | `/healthz` reports a list stale when its newest signature is older (120). |

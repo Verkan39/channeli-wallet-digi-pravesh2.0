@@ -25,6 +25,23 @@ def test_generate_backend_vectors(tmp_path):
         compact = (out / credential["file"].removeprefix("backend/")).read_text()
         verify_jws(compact.split("~")[0], issuer_key, expected_typ="ciw+sd-jwt")
     assert (out / "photos" / "ciw-demo-aarav.png").exists()
+
+    # The backend-signed Status List revokes exactly the chosen credential.
+    import zlib
+
+    from issuer.jose import b64url_decode
+
+    _, payload = verify_jws(
+        (out / "status_list.txt").read_text().strip(),
+        issuer_key,
+        expected_typ="statuslist+jwt",
+    )
+    assert payload["sub"] == metadata["status_list_uri"]
+    bits = zlib.decompress(b64url_decode(payload["status_list"]["lst"]))
+    for credential in credentials:
+        index = credential["status_list_index"]
+        assert ((bits[index // 8] >> (index % 8)) & 1) == int(credential["revoked"])
+    assert [c["slot"] for c in credentials if c["revoked"]] == ["residence"]
     assert (out / "notes.md").read_text() == "keep me"  # never deletes other files
 
 

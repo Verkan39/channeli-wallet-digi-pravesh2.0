@@ -28,7 +28,7 @@ from django.utils import timezone
 
 from issuer.datasource.base import get_data_source
 from issuer.devices.models import HolderKeyEnrollment
-from issuer.identity.models import Person
+from issuer.identity.models import Person, WalletSession
 from issuer.signing.models import IssuerSigningKey
 from issuer.signing.signers import Signer, get_active_signer
 from issuer.status.allocation import (
@@ -135,7 +135,7 @@ def reconcile(
         elif latest is not None:
             result.current[slot] = latest
 
-    if not desired and revoke_sessions(person):
+    if not desired and revoke_sessions(person, WalletSession.RevokeReason.NOT_ELIGIBLE):
         result.sessions_revoked = True
     return result
 

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:credential_core/credential_core.dart';
 import 'package:jose/jose.dart';
@@ -16,6 +17,29 @@ final _signingKey = JsonWebKey.generate('ES256');
 final _trustedKey = _publicJwk(_signingKey);
 
 void main() {
+  group('StatusListVerifier decompression cap', () {
+    test('accepts a list within the cap', () async {
+      final outcome = await _verifyBits(Uint8List(1024), maxBytes: 1024);
+      expect(outcome.isValid, isTrue);
+    });
+
+    test('rejects a list that inflates beyond the cap as malformed', () async {
+      // 4 MiB of zeros compresses to a few KB: a small "zip bomb".
+      final outcome = await _verifyBits(Uint8List(4 * 1024 * 1024));
+      expect(outcome.failure, VerificationFailure.malformed);
+    });
+
+    test('rejects data that is not zlib as malformed', () async {
+      final outcome = await _verifyBits(null, rawList: 'bm90LXpsaWI');
+      expect(outcome.failure, VerificationFailure.malformed);
+    });
+
+    test('the default cap is 16M one-bit slots', () {
+      expect(
+          StatusListVerifier.defaultMaxDecompressedBytes * 8, 16 * 1024 * 1024);
+    });
+  });
+
   group('StatusListVerifier token age', () {
     test('accepts a recently signed list without exp', () async {
       final outcome = await _verify(
@@ -136,4 +160,38 @@ class _FixedClock implements Clock {
 
   @override
   DateTime now() => value;
+}
+
+Future<VerificationOutcome> _verifyBits(
+  Uint8List? bits, {
+  int maxBytes = StatusListVerifier.defaultMaxDecompressedBytes,
+  String? rawList,
+}) {
+  final builder = JsonWebSignatureBuilder()
+    ..jsonContent = {
+      'iss': _issuer,
+      'sub': _statusListUri,
+      'iat': _now.subtract(const Duration(minutes: 5)).millisecondsSinceEpoch ~/
+          1000,
+      'ttl': 86400,
+      'status_list': {
+        'bits': 1,
+        'lst': rawList ??
+            base64Url.encode(ZLibEncoder().convert(bits!)).replaceAll('=', ''),
+      },
+    }
+    ..setProtectedHeader('typ', 'statuslist+jwt')
+    ..setProtectedHeader('kid', _keyId)
+    ..addRecipient(_signingKey, algorithm: 'ES256');
+  return StatusListVerifier(
+    clock: _FixedClock(_now),
+    maxDecompressedBytes: maxBytes,
+  ).verify(
+    compactStatusListJwt: builder.build().toCompactSerialization(),
+    retrievedAt: _now.subtract(const Duration(minutes: 1)),
+    trustedKeys: [_trustedKey],
+    expectedIssuer: _issuer,
+    expectedStatusListUri: _statusListUri,
+    statusIndex: 0,
+  );
 }

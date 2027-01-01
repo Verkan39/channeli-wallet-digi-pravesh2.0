@@ -22,16 +22,19 @@ class WalletSessionAdmin(admin.ModelAdmin):
         "created_at",
         "expires_at",
         "revoked_at",
+        "revoke_reason",
         "last_seen_at",
     )
-    list_filter = ("revoked_at",)
+    list_filter = ("revoke_reason",)
     search_fields = ("person__channel_i_subject",)
     exclude = ("token_hash",)
     readonly_fields = (
         "person",
+        "enrollment",
         "created_at",
         "expires_at",
         "revoked_at",
+        "revoke_reason",
         "last_seen_at",
     )
     actions = ["revoke_sessions"]
@@ -42,6 +45,7 @@ class WalletSessionAdmin(admin.ModelAdmin):
     @admin.action(description="Revoke selected sessions")
     def revoke_sessions(self, request, queryset) -> None:
         count = queryset.filter(revoked_at__isnull=True).update(
-            revoked_at=timezone.now()
+            revoked_at=timezone.now(),
+            revoke_reason=WalletSession.RevokeReason.ADMIN,
         )
         self.message_user(request, f"Revoked {count} session(s).", messages.SUCCESS)

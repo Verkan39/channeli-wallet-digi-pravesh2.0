@@ -39,7 +39,8 @@ def create_session(person: Person) -> tuple[WalletSession, str]:
     return session, token
 
 
-def revoke_session(session: WalletSession) -> None:
+def revoke_session(session: WalletSession, reason: str) -> None:
     if session.revoked_at is None:
         session.revoked_at = timezone.now()
-        session.save(update_fields=["revoked_at"])
+        session.revoke_reason = reason
+        session.save(update_fields=["revoked_at", "revoke_reason"])

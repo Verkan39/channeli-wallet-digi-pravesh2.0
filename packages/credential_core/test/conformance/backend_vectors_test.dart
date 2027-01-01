@@ -30,6 +30,35 @@ void main() {
     expect(metadata['issuer_kid'], issuerKey['kid']);
   });
 
+  test('come with a backend-signed Status List the verifier trusts', () async {
+    final revokedEntries = [
+      for (final person in people)
+        for (final c
+            in (person['credentials'] as List).cast<Map<String, Object?>>())
+          if (c['revoked'] == true) c,
+    ];
+    expect(revokedEntries, hasLength(1));
+    for (final person in people) {
+      for (final c
+          in (person['credentials'] as List).cast<Map<String, Object?>>()) {
+        final outcome =
+            await StatusListVerifier(clock: _FixedClock(now)).verify(
+          compactStatusListJwt: statusList,
+          retrievedAt: retrievedAt,
+          trustedKeys: [issuerKey],
+          expectedIssuer: metadata['issuer'] as String,
+          expectedStatusListUri: metadata['status_list_uri'] as String,
+          statusIndex: c['status_list_index'] as int,
+        );
+        expect(
+          outcome.failure,
+          c['revoked'] == true ? VerificationFailure.revoked : isNull,
+          reason: '${c['file']}',
+        );
+      }
+    }
+  });
+
   test('give the graduate and the guest no credentials', () {
     for (final subject in ['ciw-demo-rohan', 'ciw-demo-guest']) {
       final person = people.singleWhere((p) => p['subject'] == subject);
@@ -106,7 +135,11 @@ void main() {
         expect(result.credential!.claims, expectedClaims);
       });
 
-      test('$file produces a presentation the full verifier accepts', () async {
+      final revoked = entry['revoked'] == true;
+      test(
+          '$file presentation is '
+          '${revoked ? 'rejected as revoked' : 'accepted'} by the full verifier',
+          () async {
         final sdJwt = SdJwt.parse(readVectorText(file));
         final keyBindingJwt = await KeyBindingJwtBuilder(
           signer: deviceSigner,
@@ -122,8 +155,8 @@ void main() {
           keyBindingJwt: keyBindingJwt,
         ).toCompactSerialization();
 
-        final outcome =
-            await PresentationVerifier(clock: _FixedClock(now)).verify(
+        final result = await PresentationVerifier(clock: _FixedClock(now))
+            .verifyPresentation(
           compactPresentation: presentation,
           trustedIssuerKeys: [issuerKey],
           expectedIssuer: metadata['issuer'] as String,
@@ -132,7 +165,13 @@ void main() {
           statusListRetrievedAt: retrievedAt,
         );
 
-        expect(outcome.isValid, isTrue, reason: '${outcome.failure}');
+        if (revoked) {
+          expect(result.failure, VerificationFailure.revoked);
+        } else {
+          expect(result.isValid, isTrue, reason: '${result.failure}');
+          expect(result.claims, expectedClaims);
+          expect(result.credentialType, type);
+        }
       });
     }
   }

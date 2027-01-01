@@ -8,7 +8,8 @@ class HolderKeyEnrollmentAdmin(admin.ModelAdmin):
     """Read-only device list with a revoke action.
 
     Revoking a device also revokes every credential bound to it and ends the
-    owner's sessions, and frees them to enrol a new phone.
+    owner's sessions, and frees them to enrol a new phone. `replaced_by` shows
+    the audit trail when a person moved their wallet to a new phone.
     """
 
     list_display = (
@@ -18,6 +19,8 @@ class HolderKeyEnrollmentAdmin(admin.ModelAdmin):
         "attestation_verified",
         "attestation_security_level",
         "registered_at",
+        "revoked_at",
+        "replaced_by",
     )
     list_filter = (
         "status",

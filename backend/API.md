@@ -7,7 +7,9 @@ changed is documented here.
 - **Bodies:** JSON (`Content-Type: application/json`) unless stated otherwise.
 - **Wallet authentication:** `Authorization: Bearer ciw_s_…`, the token from
   [`POST /api/auth/token`](#post-apiauthtoken). Missing, unknown, expired, or
-  revoked tokens get `401` with `WWW-Authenticate: Bearer realm="wallet"`.
+  revoked tokens get `401` with `WWW-Authenticate: Bearer realm="wallet"`. A
+  session that really existed but has ended also says why (see below), so the
+  app can explain it, for example after the wallet moved to another phone.
 - **Errors** always have this shape, sometimes with extra fields noted below:
 
   ```json
@@ -17,7 +19,8 @@ changed is documented here.
   | HTTP | `error` | Meaning |
   |---|---|---|
   | 400 | `invalid_request` | Missing or malformed fields |
-  | 401 | `not_authenticated`, `authentication_failed` | No or bad wallet session |
+  | 401 | `not_authenticated`, `authentication_failed` | No or unknown wallet session |
+  | 401 | `session_ended` | The session was revoked or expired; extra fields `reason` and `ended_at` |
   | 429 | `throttled` | Rate limit reached; retry later |
 
 ## Public
@@ -35,8 +38,53 @@ max-age=300`) with an `ETag`; send `If-None-Match` to get `304`.
 
 ### `GET /healthz`
 
-`200 {"status": "ok", "database": "ok", "redis": "ok"}`, or `503` with the
-failing part marked `"unavailable"`.
+```json
+{"status": "ok", "database": "ok", "redis": "ok", "status_lists": "ok"}
+```
+
+`status_lists` is `ok`, `none` (no list exists yet), or `stale` when any
+list's newest signature is older than `STATUS_LIST_STALE_AFTER_MINUTES` (120)
+or it was never published. The response is `503` when the database or Redis
+is `unavailable` or a list is `stale`, well before gates fail closed at 24
+hours.
+
+### `GET /status/<id>`
+
+The latest signed Token Status List, at the URI credentials carry in
+`status.status_list.uri`. No authentication.
+
+- `200`, `Content-Type: application/statuslist+jwt`, body: the compact JWT.
+  `Cache-Control: public, max-age=300` and an `ETag`; send `If-None-Match`
+  to get `304` when it is unchanged.
+- `404` for an unknown list; `503` with `Retry-After: 60` if the list has
+  never been published.
+
+Token: header `{"alg": "ES256", "kid": "<issuer key>", "typ":
+"statuslist+jwt"}`, payload `{"iss", "sub": "<this URI>", "iat", "ttl":
+86400, "status_list": {"bits": 1, "lst": "<Base64URL zlib bitstring>"}}`,
+no `exp`. Bit *i* is byte `i / 8`, position `i % 8` from the least
+significant bit; `1` means revoked.
+
+The issuer re-signs every list after each revocation (within about 10
+seconds) and at least hourly, so `iat` stays recent; verifiers reject a list
+signed more than 24 hours ago. A new list is published as soon as it is
+created.
+
+### Ended sessions
+
+```json
+{"error": "session_ended", "reason": "device_replaced", "ended_at": "2027-01-02T14:05:00+00:00",
+ "detail": "Your wallet was moved to another phone. If this wasn't you, change your Channel i password and contact the admin."}
+```
+
+| `reason` | Meaning | What the app does |
+|---|---|---|
+| `device_replaced` | The wallet moved to another phone | Deletes its credentials and key, shows the message, offers sign-in |
+| `device_revoked` | An admin removed this phone | Deletes its credentials and key, offers sign-in |
+| `not_eligible` | The person is no longer eligible for any credential | Deletes its credentials |
+| `admin` | An admin ended the session | Offers sign-in |
+| `logout` | The user signed out | Offers sign-in |
+| `expired` | 30 days passed (`ended_at` is the expiry) | Offers sign-in, then re-links its key |
 
 ## Wallet sign-in
 
@@ -99,7 +147,8 @@ first attempt, so it cannot be retried after a wrong verifier.
 
 ### `POST /api/auth/logout`
 
-Wallet session. Revokes the session used for the request. `204`.
+Wallet session. Revokes the session used for the request (`reason: logout`).
+`204`. The phone keeps its device key; after the next sign-in it re-links it.
 
 ## Device enrolment
 
@@ -108,12 +157,40 @@ a self-signed `enrol+jwt`, and on Android it adds the Keystore **attestation
 chain** proving where the key lives. A person has at most one active device;
 a key can be enrolled only once, ever.
 
+**Each session belongs to one phone.** A successful enrol links the key to the
+session that sent it, and credential sync and `/api/me` use that phone's
+device, never "the person's device". After every sign-in, a phone that already
+has a key sends it through enrol again (no attestation needed) to re-link it.
+
 ```
 POST /api/devices/challenge ──► nonce
 Keystore: generate key with attestation challenge = ASCII bytes of nonce,
           requiring user authentication for every use
 POST /api/devices/enrol {proof (enrol+jwt), platform, attestation_chain}
 ```
+
+### Changing phones
+
+The Channel i sign-in is the proof that a person owns the phone they signed in
+on, so a new phone can take over the wallet; no admin is needed.
+
+```
+new phone: sign in ──► GET /api/me
+           other_device set? ──► ask "Move your wallet to this phone?
+                                      It will stop working on <platform, date>."
+           yes ──► challenge ──► generate key ──► enrol {…, replace_existing: true}
+```
+
+In one transaction the server then revokes the old device (`replaced_by` points
+to the new one), revokes its credentials (`device_replaced`), ends every other
+session of the person (`reason: device_replaced`), and enrols the new key. The
+Status List is re-published about 10 seconds later. The old phone learns what
+happened from its next request (`401 session_ended`).
+
+Guards: the sign-in must be recent (`DEVICE_REPLACEMENT_FRESH_SIGNIN_MINUTES`,
+10), and a person can move at most once per
+`DEVICE_REPLACEMENT_COOLDOWN_HOURS` (24). An admin removing a phone does not
+start the cooldown.
 
 ### `POST /api/devices/challenge`
 
@@ -148,10 +225,13 @@ Wallet session. Rate limit: `device_enrol` (10/min per person).
 - `platform`: `android` or `ios`.
 - `attestation_chain` (Android): the output of
   `KeyStore.getCertificateChain(alias)`, standard Base64 DER, leaf first,
-  2–10 certificates. Optional under the `record` policy.
+  2–10 certificates. Optional under the `record` policy, and not needed to
+  re-link an already enrolled key.
+- `replace_existing` (optional, default `false`): move the wallet here if
+  another phone is active. Ask the user first.
 
 `201` when enrolled, `200` when this exact key is already this person's active
-device (a safe retry):
+device (a retry, or re-linking after a new sign-in; nothing else changes):
 
 ```json
 {
@@ -167,11 +247,13 @@ device (a safe retry):
     "user_auth_per_use": true,
     "app_verified": true,
     "problems": []
-  }
+  },
+  "replaced_device": null
 }
 ```
 
-`security_level` is `strongbox`, `trusted_environment`, `software`, or
+`replaced_device` is `{"id", "platform", "registered_at"}` of the phone that
+was just replaced, otherwise `null`. `security_level` is `strongbox`, `trusted_environment`, `software`, or
 `unknown` (not proven). `app_verified` is `null` when the genuine app's
 package and signing-certificate digest are not configured.
 
@@ -181,7 +263,9 @@ Errors:
 |---|---|---|---|
 | 400 | `invalid_enrolment_proof` | `reason` | The proof failed; `reason` is one of `malformed`, `unsupported_algorithm`, `wrong_type`, `invalid_key`, `bad_signature`, `wrong_audience`, `wrong_nonce` (no, expired, used, or another session's challenge), `stale_proof` |
 | 403 | `attestation_insufficient` | `problems` | `ATTESTATION_POLICY=require_hardware` and the attestation does not prove a hardware-backed, Keystore-generated key from the genuine app, requiring user authentication for every use, on a verified and locked device |
-| 409 | `device_already_enrolled` | | Another device is active for this person; it must be revoked first |
+| 403 | `fresh_sign_in_required` | `max_age_minutes` | `replace_existing` with a session older than 10 minutes; sign in again |
+| 409 | `device_already_enrolled` | `active_device` | Another phone is active and `replace_existing` was not set; `active_device` is `{"id", "platform", "registered_at"}` |
+| 409 | `device_change_too_soon` | `retry_after` | The wallet already moved within the cooldown; `retry_after` is an ISO time |
 | 409 | `key_already_registered` | | This key was enrolled before (by anyone, including a revoked device) |
 
 #### Attestation problems
@@ -226,7 +310,8 @@ metadata; the signed SD-JWT exists only in the response and on the wallet.
 
 ### `POST /api/credentials/sync`
 
-Wallet session and an active enrolled device. Rate limit: `credentials_sync`
+Wallet session linked to an active device (this phone enrolled or re-linked
+its key with this session). Rate limit: `credentials_sync`
 (30/min per person).
 
 ```json
@@ -279,7 +364,7 @@ Errors:
 
 | HTTP | `error` | When |
 |---|---|---|
-| 409 | `device_not_enrolled` | The person has no active device; enrol first |
+| 409 | `device_not_enrolled` | This session has no active device. Extra field `active_device`: the person's active phone (`{"id", "platform", "registered_at"}`) or `null`. If its `id` is this phone's own enrolment, re-link by enrolling the same key; otherwise another phone holds the wallet |
 | 503 | `data_source_unavailable` | The person's data could not be read; nothing was changed |
 
 ### `GET /api/me`
@@ -290,6 +375,7 @@ Wallet session. The wallet home screen:
 {
   "subject": "ciw-demo-aarav",
   "device": {"id": 7, "status": "active", "…": "as in /api/devices"},
+  "other_device": null,
   "credentials": [
     {"slot": "student", "credential_type": "student", "jti": "…",
      "issued_at": "…", "expires_at": "…", "status": "valid"}
@@ -297,6 +383,9 @@ Wallet session. The wallet home screen:
 }
 ```
 
-`device` is `null` without an active device. Each slot shows its newest
+`device` is this phone's active device (the one linked to this session), or
+`null`. `other_device` is `{"id", "platform", "registered_at"}` when the
+person's active device is a different phone, so a newly signed-in phone can
+offer to move the wallet. Each slot shows its newest
 credential; `status` is `valid`, `expiring_soon` (within 7 days of expiry),
 `expired`, or `revoked`.

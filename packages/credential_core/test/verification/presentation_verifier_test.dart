@@ -79,7 +79,7 @@ void main() {
     expect(fixture.jwsVerifier.callCount, 1);
   });
 
-  test('rejects a credential issued in the future', () async {
+  test('rejects a credential issued beyond the clock-skew allowance', () async {
     final fixture = await _Fixture.create(
       credentialIssuedAt: _now.add(const Duration(minutes: 1)),
       credentialExpiresAt: _now.add(const Duration(days: 2)),
@@ -88,10 +88,20 @@ void main() {
     final outcome = await fixture.verify();
 
     expect(outcome.failure, VerificationFailure.notYetValid);
-    expect(fixture.jwsVerifier.callCount, 1);
+    // Checked after the issuer and holder signatures (assignment order).
+    expect(fixture.jwsVerifier.callCount, 2);
   });
 
-  test('rejects an expired credential', () async {
+  test('accepts a credential issued within the clock-skew allowance', () async {
+    final fixture = await _Fixture.create(
+      credentialIssuedAt: _now.add(const Duration(seconds: 20)),
+      credentialExpiresAt: _now.add(const Duration(days: 2)),
+    );
+
+    expect((await fixture.verify()).isValid, isTrue);
+  });
+
+  test('rejects an expired credential after the holder proof checks', () async {
     final fixture = await _Fixture.create(
       credentialIssuedAt: _now.subtract(const Duration(days: 2)),
       credentialExpiresAt: _now.subtract(const Duration(days: 1)),
@@ -100,7 +110,28 @@ void main() {
     final outcome = await fixture.verify();
 
     expect(outcome.failure, VerificationFailure.expired);
-    expect(fixture.jwsVerifier.callCount, 1);
+    expect(fixture.jwsVerifier.callCount, 2);
+  });
+
+  test('reports tampering before expiry (assignment order)', () async {
+    final fixture = await _Fixture.create(
+      credentialIssuedAt: _now.subtract(const Duration(days: 2)),
+      credentialExpiresAt: _now.subtract(const Duration(days: 1)),
+      includeDisclosureDigest: false,
+    );
+
+    expect((await fixture.verify()).failure,
+        VerificationFailure.disclosureMismatch);
+  });
+
+  test('reports a stale proof before expiry (assignment order)', () async {
+    final fixture = await _Fixture.create(
+      credentialIssuedAt: _now.subtract(const Duration(days: 2)),
+      credentialExpiresAt: _now.subtract(const Duration(days: 1)),
+      proofIssuedAt: _now.subtract(const Duration(minutes: 2)),
+    );
+
+    expect((await fixture.verify()).failure, VerificationFailure.staleProof);
   });
 
   test('rejects a disclosure absent from the issuer-signed digest list',
