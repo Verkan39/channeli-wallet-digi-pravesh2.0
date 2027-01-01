@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:credential_core/credential_core.dart';
 import 'package:jose/jose.dart';
 import 'package:test/test.dart';
+import '../support/keys.dart';
 
 const _issuer = 'https://issuer.example';
 const _statusListUri = 'https://issuer.example/status/1';
@@ -13,7 +14,7 @@ final _now = DateTime.utc(2026, 12, 20, 12);
 
 // A fresh key per test run keeps these tests independent of the shared
 // vectors; the signatures are real ES256, verified by the default verifier.
-final _signingKey = JsonWebKey.generate('ES256');
+final _signingKey = generateP256Key();
 final _trustedKey = _publicJwk(_signingKey);
 
 void main() {

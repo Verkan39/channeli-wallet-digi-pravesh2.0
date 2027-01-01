@@ -1,7 +1,7 @@
 import 'package:credential_core/credential_core.dart';
-import 'package:jose/jose.dart';
 import 'package:test/test.dart';
 
+import '../support/keys.dart';
 import '../support/test_vectors.dart';
 
 final _metadata = readVectorJson('metadata.json');
@@ -48,7 +48,7 @@ void main() {
     }
 
     test('rejects a credential bound to a different device key', () async {
-      final otherKey = JsonWebKey.generate('ES256').toJson();
+      final otherKey = generateP256Key().toJson();
       final result = await _verify(
         _compact('student'),
         holder: {

@@ -1,7 +1,7 @@
 import 'package:credential_core/credential_core.dart';
-import 'package:jose/jose.dart';
 import 'package:test/test.dart';
 
+import '../support/keys.dart';
 import '../support/test_vectors.dart';
 
 // RFC 7515 Appendix A.3 test key. The expected thumbprint was computed
@@ -57,7 +57,7 @@ void main() {
     });
 
     test('distinguishes different keys', () {
-      final other = JsonWebKey.generate('ES256').toJson();
+      final other = generateP256Key().toJson();
       final otherPublic = {
         'kty': 'EC',
         'crv': 'P-256',

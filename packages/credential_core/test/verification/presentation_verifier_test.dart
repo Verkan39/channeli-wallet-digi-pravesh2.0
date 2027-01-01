@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:jose/jose.dart';
 import 'package:test/test.dart';
 
+import '../support/keys.dart';
 import '../support/test_vectors.dart';
 
 const _issuer = 'https://issuer.example';
@@ -167,8 +168,8 @@ void main() {
   test(
       'rejects a holder proof signed by a key different from credential cnf.jwk',
       () async {
-    final signingKey = JsonWebKey.generate('ES256');
-    final credentialHolderKey = JsonWebKey.generate('ES256');
+    final signingKey = generateP256Key();
+    final credentialHolderKey = generateP256Key();
     final credentialHolderPublicJwk = _exportPublicJwk(credentialHolderKey);
     final disclosure = const SdJwtDisclosureCodec().encode(
       const Disclosure(

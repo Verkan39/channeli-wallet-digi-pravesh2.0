@@ -2,6 +2,7 @@ import 'package:credential_core/credential_core.dart';
 import 'package:jose/jose.dart';
 import 'package:test/test.dart';
 
+import '../support/keys.dart';
 import '../support/test_vectors.dart';
 
 void main() {
@@ -12,7 +13,7 @@ void main() {
     );
     final correctHolderPublicJwk =
         readVectorJson('keys/device_public_jwk.json');
-    final mismatchedHolderPublicJwk = _publicJwk(JsonWebKey.generate('ES256'));
+    final mismatchedHolderPublicJwk = _publicJwk(generateP256Key());
     const verifier = KeyBindingJwtVerifier();
 
     final correctKeyResult = await verifier.verify(
