@@ -4,11 +4,13 @@ from django.urls import include, path
 from issuer.devices import urls as device_urls
 from issuer.health import healthz
 from issuer.identity import urls as identity_urls
+from issuer.issuance import urls as issuance_urls
 from issuer.signing.views import jwks
 
 api_urlpatterns = [
     *identity_urls.api_urlpatterns,
     *device_urls.api_urlpatterns,
+    *issuance_urls.api_urlpatterns,
 ]
 
 urlpatterns = [

@@ -211,7 +211,92 @@ false); the others describe a weaker key or device.
 | `app_mismatch` | | The key was created by a different or modified app |
 | `app_check_not_configured` | | The genuine app's identity is not configured on the server |
 
+Revoking a device (in the admin now, from the user's device page later)
+revokes every credential bound to it and ends the owner's wallet sessions.
+
 ### `GET /api/devices`
 
 Wallet session. `200 {"devices": [<device>, …]}`, newest first, in the same
 shape as the enrol response, including revoked devices.
+
+## Credentials
+
+The wallet gets its credentials by syncing. The backend keeps only their
+metadata; the signed SD-JWT exists only in the response and on the wallet.
+
+### `POST /api/credentials/sync`
+
+Wallet session and an active enrolled device. Rate limit: `credentials_sync`
+(30/min per person).
+
+```json
+{"held": ["<jti of each credential the wallet stores>", "…"]}
+```
+
+`held` is optional (up to 50 IDs). When omitted, nothing is treated as lost
+and `delete` is empty; when present (even `[]`), a slot whose newest
+credential is not in the list is issued again.
+
+For each credential the person currently qualifies for, the backend:
+
+| Situation | Action |
+|---|---|
+| No usable credential for the slot | issues one |
+| The slot's data changed | revokes the old one (`data_changed`) and issues a new one |
+| The newest one expires within `CREDENTIAL_RENEWAL_DAYS` (7) | issues a renewal; the old one expires on its own |
+| `held` is present and lacks the newest one | issues it again |
+
+Credentials for slots the person no longer qualifies for are revoked
+(`no_longer_eligible`). If they qualify for nothing at all (for example after
+graduating), all their wallet sessions are also revoked.
+
+`200`, `Cache-Control: no-store`:
+
+```json
+{
+  "credentials": [
+    {"slot": "residence", "credential_type": "residence", "jti": "…",
+     "issued_at": "…", "expires_at": "…", "status": "valid",
+     "sd_jwt": "<issuer-signed JWT>~<disclosure>~…~"}
+  ],
+  "delete": ["<held jti that is revoked, replaced, expired, or unknown>"],
+  "active": [
+    {"slot": "student", "credential_type": "student", "jti": "…",
+     "issued_at": "…", "expires_at": "…", "status": "valid"}
+  ]
+}
+```
+
+- `credentials`: newly issued credentials. The wallet checks each with
+  `credential_core`'s `IssuedCredentialVerifier` before storing it.
+- `delete`: held IDs the wallet should discard.
+- `active`: the newest usable credential per slot after this sync.
+
+Slots are `student`, `residence`, and `facultyStaff:<role>` (a person who is
+both FacultyMember and NonTeachingStaff has two Faculty/Staff credentials).
+
+Errors:
+
+| HTTP | `error` | When |
+|---|---|---|
+| 409 | `device_not_enrolled` | The person has no active device; enrol first |
+| 503 | `data_source_unavailable` | The person's data could not be read; nothing was changed |
+
+### `GET /api/me`
+
+Wallet session. The wallet home screen:
+
+```json
+{
+  "subject": "ciw-demo-aarav",
+  "device": {"id": 7, "status": "active", "…": "as in /api/devices"},
+  "credentials": [
+    {"slot": "student", "credential_type": "student", "jti": "…",
+     "issued_at": "…", "expires_at": "…", "status": "valid"}
+  ]
+}
+```
+
+`device` is `null` without an active device. Each slot shows its newest
+credential; `status` is `valid`, `expiring_soon` (within 7 days of expiry),
+`expired`, or `revoked`.

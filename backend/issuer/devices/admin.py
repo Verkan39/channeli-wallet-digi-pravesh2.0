@@ -7,8 +7,8 @@ from .models import HolderKeyEnrollment
 class HolderKeyEnrollmentAdmin(admin.ModelAdmin):
     """Read-only device list with a revoke action.
 
-    Revoking here frees the person to enrol a new phone. Revoking the
-    credentials bound to the device arrives with the Status List (M5).
+    Revoking a device also revokes every credential bound to it and ends the
+    owner's sessions, and frees them to enrol a new phone.
     """
 
     list_display = (
@@ -37,8 +37,20 @@ class HolderKeyEnrollmentAdmin(admin.ModelAdmin):
 
     @admin.action(description="Revoke selected devices")
     def revoke_devices(self, request, queryset) -> None:
-        count = 0
+        # Imported here: the issuance app depends on devices, not the reverse.
+        from issuer.issuance.revocation import revoke_device
+
+        devices = credentials = 0
         for enrollment in queryset.filter(status=HolderKeyEnrollment.Status.ACTIVE):
-            enrollment.revoke(f"Revoked by admin {request.user.get_username()}")
-            count += 1
-        self.message_user(request, f"Revoked {count} device(s).", messages.SUCCESS)
+            credentials += revoke_device(
+                enrollment,
+                f"Revoked by admin {request.user.get_username()}",
+                f"admin:{request.user.get_username()}",
+            )
+            devices += 1
+        self.message_user(
+            request,
+            f"Revoked {devices} device(s) and {credentials} credential(s); "
+            "the owners' sessions were ended.",
+            messages.SUCCESS,
+        )

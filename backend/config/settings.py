@@ -36,6 +36,7 @@ INSTALLED_APPS = [
     "issuer.issuance",
     "issuer.identity",
     "issuer.devices",
+    "issuer.status",
     "digipravesh",
 ]
 
@@ -86,6 +87,10 @@ CELERY_RESULT_BACKEND = REDIS_URL
 CELERY_TASK_ALWAYS_EAGER = env.bool("CELERY_TASK_ALWAYS_EAGER", default=False)
 CELERY_TIMEZONE = "UTC"
 CELERY_BEAT_SCHEDULE = {
+    "refresh-eligibility": {
+        "task": "issuer.issuance.refresh_eligibility",
+        "schedule": 24 * 60 * 60,  # seconds
+    },
     "refresh-attestation-status-list": {
         "task": "issuer.devices.refresh_attestation_status",
         "schedule": 6 * 60 * 60,  # seconds
@@ -113,6 +118,7 @@ REST_FRAMEWORK = {
         "auth_token": env.str("THROTTLE_AUTH_TOKEN", default="20/min"),
         "device_challenge": env.str("THROTTLE_DEVICE_CHALLENGE", default="20/min"),
         "device_enrol": env.str("THROTTLE_DEVICE_ENROL", default="10/min"),
+        "credentials_sync": env.str("THROTTLE_CREDENTIALS_SYNC", default="30/min"),
     },
     "EXCEPTION_HANDLER": "issuer.api.exception_handler",
     "UNAUTHENTICATED_USER": None,
@@ -143,6 +149,22 @@ ISSUER_ID = env.str("ISSUER_ID", default="http://localhost:8000")
 # kernel models) or, later, "channeli" (Omniport OAuth).
 DATA_SOURCE = env.str("DATA_SOURCE", default="seeded")
 CREDENTIAL_LIFETIME_DAYS = env.int("CREDENTIAL_LIFETIME_DAYS", default=30)
+# A credential is reissued on sync once it is this close to expiry.
+CREDENTIAL_RENEWAL_DAYS = env.int("CREDENTIAL_RENEWAL_DAYS", default=7)
+# Key for the claims MAC, which detects changed data without storing it. Set
+# it explicitly in production: if it changes (including through SECRET_KEY
+# when unset), every credential looks changed and is revoked and reissued.
+CLAIMS_MAC_KEY = env.str("CLAIMS_MAC_KEY", default="")
+
+# Status List. One list of 2^20 slots holds the whole campus with a wide
+# margin; see "Status List capacity" in the credential format document.
+STATUS_LIST_SIZE = env.int("STATUS_LIST_SIZE", default=2**20)
+# A slot is reused this many days after its credential expired.
+STATUS_LIST_SLOT_REUSE_DAYS = env.int("STATUS_LIST_SLOT_REUSE_DAYS", default=7)
+# Start a new list above this fill (a safety net that should never trigger).
+STATUS_LIST_MAX_FILL = env.float("STATUS_LIST_MAX_FILL", default=0.8)
+# Log a warning above this fill.
+STATUS_LIST_WARN_FILL = env.float("STATUS_LIST_WARN_FILL", default=0.5)
 JWKS_CACHE_SECONDS = env.int("JWKS_CACHE_SECONDS", default=300)
 # Directory holding local (development) signing key files. Keys are referenced
 # by file name only, so the same database works natively and in Docker, where

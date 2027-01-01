@@ -67,6 +67,23 @@ class FakeWallet:
         self.token = response.json()["access_token"]
         return self.token
 
+    def enrol_device(self, audience: str, key=None):
+        """Gets a challenge and enrols a (new) device key; returns the key."""
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        key = key or ec.generate_private_key(ec.SECP256R1())
+        nonce = self.api("post", "/api/devices/challenge", {}).json()["nonce"]
+        proof = enrolment_proof(key, audience=audience, nonce=nonce)
+        response = self.api(
+            "post", "/api/devices/enrol", {"proof": proof, "platform": "android"}
+        )
+        assert response.status_code in (200, 201), response.content
+        return key
+
+    def sync(self, held: list[str] | None = None):
+        body = {} if held is None else {"held": held}
+        return self.api("post", "/api/credentials/sync", body)
+
     def api(self, method: str, path: str, body=None, token: str | None = None):
         headers = {}
         if token or self.token:

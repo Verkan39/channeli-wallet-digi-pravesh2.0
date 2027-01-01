@@ -114,7 +114,18 @@ Full request, response, and error details are in [API.md](API.md).
 | `GET /auth/wallet/start`, `/auth/wallet/seeded` | Wallet sign-in in the system browser (PKCE); seeded picker in seeded mode. |
 | `POST /api/auth/token`, `POST /api/auth/logout` | Exchange the one-time code for a wallet session; end it. |
 | `POST /api/devices/challenge`, `POST /api/devices/enrol`, `GET /api/devices` | Enrol the phone's device key with a proof of possession and Android key attestation; list devices. |
-| `/admin/` | Django admin: signing keys (read-only), seeded people, wallet sessions and devices (with revoke actions). |
+| `POST /api/credentials/sync`, `GET /api/me` | Issue, renew, and retire the person's credentials for their device; the wallet home screen. |
+| `/admin/` | Django admin: signing keys (read-only), seeded people, wallet sessions, devices, credentials (with revoke actions), and Status Lists (fill level). |
+
+### Trying it with the command-line wallet
+
+`tools/try_wallet.py` plays the phone's part (development only):
+
+```sh
+uv run python tools/try_wallet.py all --subject ciw-demo-aarav   # sign in, enrol, sync
+uv run python tools/try_wallet.py sync                           # renewals and changes
+uv run python tools/try_wallet.py me
+```
 
 ### Trying sign-in by hand
 
@@ -178,6 +189,27 @@ in the repository.
   credential, so a graduate's residence credential also stops.
 - Other roles, such as Guest, receive nothing.
 
+Credentials last 30 days and are renewed on sync once they are within 7 days
+of expiry. Revocation happens automatically:
+
+| Event | Credentials revoked | Sessions |
+|---|---|---|
+| The person's data for a slot changed | the old one (a new one is issued) | kept |
+| No longer eligible for one slot | that one | kept |
+| Eligible for nothing (graduated, left) | all | revoked |
+| Device revoked | all on that device | revoked |
+| Admin revokes a credential | that one | kept |
+
+A daily Celery task (`refresh_eligibility`) applies the data-change and
+eligibility revocations even for people whose wallet never syncs. Only
+credential metadata and a keyed hash of the claims (`claims_mac`) are stored,
+never claim values.
+
+Each credential holds a random slot in one Status List of 2^20 slots until a
+week after it expires; the slot is then reused. The capacity argument (one
+list holds the whole campus at about 13% fill in the worst case) is in the
+credential format document.
+
 The `degree` claim is the degree name (`B.Tech`, `M.Tech`, `BS-MS`, ...); this
 is to be confirmed against the real Channel i OAuth response.
 
@@ -207,4 +239,8 @@ All settings come from environment variables (see `.env.example`).
 | `WALLET_ANDROID_PACKAGES` | Genuine wallet application IDs (default `com.img.channeliwallet.stage`, `.prod`). |
 | `WALLET_ANDROID_CERT_DIGESTS` | SHA-256 (hex) of the wallet's release signing certificate; empty means the app check is not configured. |
 | `ATTESTATION_ROOTS_FILE`, `ATTESTATION_STATUS_URL`, `ATTESTATION_STATUS_MAX_AGE_HOURS` | Pinned roots, Google's revocation list URL, and how old the cached list may be (48 h). |
-| `THROTTLE_AUTH_TOKEN`, `THROTTLE_DEVICE_CHALLENGE`, `THROTTLE_DEVICE_ENROL` | Rate limits (20/min, 20/min, 10/min). |
+| `THROTTLE_AUTH_TOKEN`, `THROTTLE_DEVICE_CHALLENGE`, `THROTTLE_DEVICE_ENROL`, `THROTTLE_CREDENTIALS_SYNC` | Rate limits (20/min, 20/min, 10/min, 30/min). |
+| `CREDENTIAL_RENEWAL_DAYS` | Renew on sync this close to expiry (default 7). |
+| `CLAIMS_MAC_KEY` | Key for the claims hash that detects changed data. **Set it in production**: if it changes, every credential looks changed and is reissued. Derived from `SECRET_KEY` when unset. |
+| `STATUS_LIST_SIZE`, `STATUS_LIST_SLOT_REUSE_DAYS` | Slots per Status List (2^20) and days after expiry before a slot is reused (7). |
+| `STATUS_LIST_WARN_FILL`, `STATUS_LIST_MAX_FILL` | Log a warning above 50% fill; start a new list above 80% (a safety net). |

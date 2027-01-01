@@ -77,6 +77,27 @@ def wallet(client, seeded_login):
 
 
 @pytest.fixture
+def issuer_key(key_dir, db):
+    """An active local issuer signing key, as after create/register."""
+    from io import StringIO
+
+    from django.core.management import call_command
+
+    write_pem_key(key_dir / "issuer.pem")
+    call_command(
+        "register_signing_key", ref="issuer.pem", activate=True, stdout=StringIO()
+    )
+
+
+@pytest.fixture
+def enrolled(wallet, settings, issuer_key):
+    """Aarav signed in on a phone with an enrolled device key."""
+    wallet.sign_in("ciw-demo-aarav")
+    wallet.device_key = wallet.enrol_device(settings.ISSUER_ID)
+    return wallet
+
+
+@pytest.fixture
 def attestation_root(tmp_path, settings):
     """A test attestation root, pinned in place of Google's, with the wallet
     app configured and a fresh (empty) revocation list cached."""
