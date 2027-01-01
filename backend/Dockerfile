@@ -11,7 +11,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # Run as a non-root user whose UID matches the host user, so a 0600 signing
 # key mounted from the host stays readable without loosening its permissions.
 ARG APP_UID=1000
-RUN useradd --uid "${APP_UID}" --create-home app
+RUN useradd --uid "${APP_UID}" --create-home app \
+    && mkdir -p /var/lib/ciw/media && chown app /var/lib/ciw/media
 
 WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./

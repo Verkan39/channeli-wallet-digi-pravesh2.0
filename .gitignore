@@ -12,6 +12,7 @@ __pycache__/
 .ruff_cache/
 *.egg-info/
 staticfiles/
+backend/media/
 celerybeat-schedule*
 
 # Dart / Flutter

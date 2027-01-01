@@ -68,6 +68,29 @@ class LocalFileSigner:
         return raw
 
 
+class InMemoryKeySigner:
+    """Signs with a P-256 key object held in memory.
+
+    Only for tests and the published test vectors, whose keys are public test
+    material. Real issuance always goes through `get_active_signer()`.
+    """
+
+    algorithm = ES256
+
+    def __init__(self, key: ec.EllipticCurvePrivateKey) -> None:
+        if not isinstance(key.curve, ec.SECP256R1):
+            raise SignerError("Signing key must be an EC P-256 private key.")
+        self._key = key
+        self.public_jwk = public_jwk(key.public_key())
+        self.kid = jwk_thumbprint(self.public_jwk)
+
+    def sign(self, signing_input: bytes) -> bytes:
+        raw = der_to_raw(self._key.sign(signing_input, ec.ECDSA(hashes.SHA256())))
+        if not verify_es256(self._key.public_key(), signing_input, raw):
+            raise SignerError("Self-check failed: signature does not verify.")
+        return raw
+
+
 def local_key_path(key_ref: str) -> Path:
     """Resolves a local key reference, which must be a bare file name."""
     if not key_ref or Path(key_ref).name != key_ref or key_ref in {".", ".."}:

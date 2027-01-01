@@ -10,6 +10,7 @@ dependencies = [
     "celery[redis]>=5.4",
     "redis>=5.2",
     "cryptography>=44",
+    "pillow>=11",
 ]
 
 [dependency-groups]

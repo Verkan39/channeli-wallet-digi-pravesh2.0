@@ -31,6 +31,8 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "issuer.signing",
+    "issuer.datasource",
+    "issuer.issuance",
     "digipravesh",
 ]
 
@@ -96,9 +98,16 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+# Uploaded files, such as seeded display pictures. Never committed.
+MEDIA_URL = "media/"
+MEDIA_ROOT = Path(env.str("MEDIA_ROOT", default=str(BASE_DIR / "media")))
 
 # Issuer.
 ISSUER_ID = env.str("ISSUER_ID", default="http://localhost:8000")
+# Where person attributes come from: "seeded" (the local mirror of Channel i's
+# kernel models) or, later, "channeli" (Omniport OAuth).
+DATA_SOURCE = env.str("DATA_SOURCE", default="seeded")
+CREDENTIAL_LIFETIME_DAYS = env.int("CREDENTIAL_LIFETIME_DAYS", default=30)
 JWKS_CACHE_SECONDS = env.int("JWKS_CACHE_SECONDS", default=300)
 # Directory holding local (development) signing key files. Keys are referenced
 # by file name only, so the same database works natively and in Docker, where

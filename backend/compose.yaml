@@ -18,8 +18,10 @@ x-app: &app
     DATABASE_URL: postgres://ciw:ciw@db:5432/ciw
     REDIS_URL: redis://redis:6379/0
     LOCAL_SIGNING_KEY_DIR: /run/secrets/issuer-keys
+    MEDIA_ROOT: /var/lib/ciw/media
   volumes:
     - ${LOCAL_SIGNING_KEY_DIR:-~/.config/channel-i-issuer}:/run/secrets/issuer-keys:ro
+    - media:/var/lib/ciw/media
   depends_on:
     db:
       condition: service_healthy
@@ -77,3 +79,4 @@ services:
 
 volumes:
   pgdata:
+  media:
