@@ -288,3 +288,23 @@ class TestDartEnrolmentVectors:
         with pytest.raises(EnrolmentProofError) as error:
             self.check(case["file"])
         assert error.value.code == case["expected_error"]
+
+
+class TestPolicyConfiguration:
+    def test_unknown_policy_is_an_error(self, settings):
+        from issuer.devices.checks import attestation_policy
+
+        settings.ATTESTATION_POLICY = "require_hardwar"
+        assert [e.id for e in attestation_policy(None)] == ["devices.E001"]
+        settings.ATTESTATION_POLICY = "require_hardware"
+        assert attestation_policy(None) == []
+
+    def test_record_in_production_is_warned_about(self, settings):
+        from issuer.devices.checks import attestation_policy_in_production
+
+        settings.DEBUG, settings.ATTESTATION_POLICY = False, "record"
+        assert [w.id for w in attestation_policy_in_production(None)] == [
+            "devices.W001"
+        ]
+        settings.DEBUG = True
+        assert attestation_policy_in_production(None) == []

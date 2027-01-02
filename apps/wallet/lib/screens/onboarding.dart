@@ -145,6 +145,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           'Channel i shows no role that comes with a wallet credential, so you '
               'were signed out.',
         ),
+        'suspended' => (
+          'Your wallet is suspended',
+          'An admin suspended your wallet, and your credentials were removed '
+              'from this phone. Contact the Channel i Wallet admin.',
+        ),
         'expired' => (
           'Please sign in again',
           'For your safety, sign-ins last 30 days.',

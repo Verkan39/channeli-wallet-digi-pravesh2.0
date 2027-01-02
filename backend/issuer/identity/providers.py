@@ -8,7 +8,6 @@ with a one-time code exchanged at `/api/auth/token`.
 from __future__ import annotations
 
 import secrets
-import time
 from typing import Protocol
 
 from django.conf import settings
@@ -19,8 +18,6 @@ from django.shortcuts import redirect
 from issuer.jose import b64url_encode
 
 from . import channeli, token_crypto
-
-CHANNELI_STATE_KEY = "channeli_oauth"
 
 
 class AuthProvider(Protocol):
@@ -38,16 +35,15 @@ class SeededAuthProvider:
 
 class ChanneliAuthProvider:
     """Channel i OAuth: the browser goes to channeli.in and comes back to
-    `/auth/channeli/callback` with a code. The `state` sent along is random,
-    single-use and kept in this browser's session, so a callback that this
-    browser did not start is refused."""
+    `/auth/channeli/callback` with a code. The `state` sent along is random
+    and single-use; the pending sign-in is kept on the server under it (see
+    `hand_over_to_channeli`), so a callback nobody started is refused."""
 
     def begin(self, request: HttpRequest) -> HttpResponse:
+        from .login import hand_over_to_channeli
+
         state = b64url_encode(secrets.token_bytes(32))
-        request.session[CHANNELI_STATE_KEY] = {
-            "state": state,
-            "started_at": int(time.time()),
-        }
+        hand_over_to_channeli(request, state)
         response = redirect(channeli.authorise_url(state))
         response["Cache-Control"] = "no-store"
         response["Referrer-Policy"] = "no-referrer"

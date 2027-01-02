@@ -1,7 +1,9 @@
+import base64
 import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from issuer.devices import der
@@ -15,7 +17,10 @@ from issuer.jose import public_jwk
 
 from .attestation_fixtures import (
     ChainOptions,
+    KeyFacts,
+    _certificate,
     build_chain,
+    key_description,
     with_facts,
 )
 
@@ -268,3 +273,181 @@ class TestDerReader:
         tlv = der.parse_single(b"\xbf\x85\x40\x03\x02\x01\x05")
         assert (tlv.tag_class, tlv.constructed, tlv.number) == (2, True, 704)
         assert der.as_int(der.parse_single(tlv.value)) == 5
+
+
+def _b64(certificates):
+    return [
+        base64.b64encode(c.public_bytes(serialization.Encoding.DER)).decode()
+        for c in certificates
+    ]
+
+
+class TestForgedChains:
+    """A chain is only as good as its issuers: each must be a CA and must not
+    itself describe a key."""
+
+    def test_a_hardware_key_cannot_vouch_for_a_software_key(
+        self, attestation_root, device_key
+    ):
+        # The attacker's phone has a genuine, hardware-attested key...
+        hardware_key = ec.generate_private_key(ec.SECP256R1())
+        _, genuine = build_chain(attestation_root, hardware_key, b"any challenge")
+        # ...and uses it to sign a made-up certificate for a copyable software
+        # key (the one being enrolled), claiming everything a wallet needs.
+        now = datetime.now(UTC)
+        forged_leaf = _certificate(
+            "Android Keystore Key",
+            device_key.public_key(),
+            "Android Keystore Key",
+            hardware_key,
+            ca=False,
+            not_before=now - timedelta(days=1),
+            not_after=now + timedelta(days=1),
+            extension=key_description(CHALLENGE, KeyFacts()),
+        )
+
+        result = verify(
+            attestation_root, device_key, chain=_b64([forged_leaf, *genuine])
+        )
+
+        assert not result.verified
+        assert "extension_in_issuer_certificate" in result.problems
+        assert "issuer_not_ca" in result.problems
+        assert not result.meets_hardware_requirement
+
+    def _chain(self, root, device_key, *, intermediate_ca, intermediate_extension):
+        now = datetime.now(UTC)
+        intermediate_key = ec.generate_private_key(ec.SECP256R1())
+        intermediate = _certificate(
+            "Test Attestation Intermediate",
+            intermediate_key.public_key(),
+            "Test Attestation Root",
+            root.key,
+            ca=intermediate_ca,
+            not_before=now - timedelta(days=10),
+            not_after=now + timedelta(days=365),
+            extension=key_description(b"other", KeyFacts())
+            if intermediate_extension
+            else None,
+        )
+        leaf = _certificate(
+            "Android Keystore Key",
+            device_key.public_key(),
+            "Test Attestation Intermediate",
+            intermediate_key,
+            ca=False,
+            not_before=now - timedelta(days=1),
+            not_after=now + timedelta(days=1),
+            extension=key_description(CHALLENGE, KeyFacts()),
+        )
+        return _b64([leaf, intermediate, root.certificate])
+
+    def test_an_issuer_that_is_not_a_ca_is_rejected(self, attestation_root, device_key):
+        chain = self._chain(
+            attestation_root,
+            device_key,
+            intermediate_ca=False,
+            intermediate_extension=False,
+        )
+        result = verify(attestation_root, device_key, chain=chain)
+        assert not result.verified
+        assert result.problems == ("issuer_not_ca",)
+
+    def test_an_issuer_describing_a_key_is_rejected(self, attestation_root, device_key):
+        chain = self._chain(
+            attestation_root,
+            device_key,
+            intermediate_ca=True,
+            intermediate_extension=True,
+        )
+        result = verify(attestation_root, device_key, chain=chain)
+        assert not result.verified
+        assert result.problems == ("extension_in_issuer_certificate",)
+
+    def test_the_well_formed_version_of_that_chain_passes(
+        self, attestation_root, device_key
+    ):
+        chain = self._chain(
+            attestation_root,
+            device_key,
+            intermediate_ca=True,
+            intermediate_extension=False,
+        )
+        assert verify(
+            attestation_root, device_key, chain=chain
+        ).meets_hardware_requirement
+
+
+class TestOnlyHardwareEnforcedValuesCount:
+    def test_security_claims_made_only_by_android_are_ignored(
+        self, attestation_root, device_key
+    ):
+        # A TEE key whose origin, user-auth and boot state appear only in the
+        # list Android itself reports.
+        result = verify(
+            attestation_root,
+            device_key,
+            with_facts(security_level=1, all_software_enforced=True),
+        )
+        assert result.origin_generated is False
+        assert result.user_auth_per_use is False
+        assert result.verified_boot is None and result.device_locked is None
+        assert not result.meets_hardware_requirement
+
+
+@pytest.mark.django_db
+class TestRecheckCommand:
+    def _device(self, subject, chain, key):
+        from issuer.devices.models import HolderKeyEnrollment
+        from issuer.identity.models import Person
+        from issuer.jose import jwk_thumbprint
+
+        jwk = public_jwk(key.public_key())
+        return HolderKeyEnrollment.objects.create(
+            person=Person.objects.create(channel_i_subject=subject),
+            platform="android",
+            public_jwk=jwk,
+            key_thumbprint=jwk_thumbprint(jwk),
+            attestation_chain=chain,
+            attestation_details={"meets_hardware_requirement": True},
+        )
+
+    def test_lists_forged_devices_and_saves_only_when_asked(self, attestation_root):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        good_key = ec.generate_private_key(ec.SECP256R1())
+        good_chain, _ = build_chain(attestation_root, good_key, CHALLENGE)
+        self._device("genuine", good_chain, good_key)
+
+        hardware_key = ec.generate_private_key(ec.SECP256R1())
+        _, genuine = build_chain(attestation_root, hardware_key, CHALLENGE)
+        software_key = ec.generate_private_key(ec.SECP256R1())
+        now = datetime.now(UTC)
+        forged_leaf = _certificate(
+            "Android Keystore Key",
+            software_key.public_key(),
+            "Android Keystore Key",
+            hardware_key,
+            ca=False,
+            not_before=now - timedelta(days=1),
+            not_after=now + timedelta(days=1),
+            extension=key_description(CHALLENGE, KeyFacts()),
+        )
+        forged = self._device("forger", _b64([forged_leaf, *genuine]), software_key)
+
+        out = StringIO()
+        call_command("recheck_attestations", stdout=out)
+        text = out.getvalue()
+        assert f"Device {forged.pk} of forger: fails (was passing)" in text
+        assert "extension_in_issuer_certificate" in text
+        assert "genuine" not in text
+        assert "Checked 2 active Android devices; 1 do not" in text
+        forged.refresh_from_db()
+        assert forged.attestation_details == {"meets_hardware_requirement": True}
+
+        call_command("recheck_attestations", "--save", stdout=StringIO())
+        forged.refresh_from_db()
+        assert forged.attestation_details["meets_hardware_requirement"] is False
+        assert not forged.attestation_verified

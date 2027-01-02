@@ -7,3 +7,6 @@ class DevicesConfig(AppConfig):
     name = "issuer.devices"
     label = "devices"
     verbose_name = "Wallet devices"
+
+    def ready(self) -> None:
+        from . import checks  # noqa: F401 - registers the start-up checks

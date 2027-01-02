@@ -20,6 +20,7 @@ _ENDED_DETAIL = {
     "device_revoked": "This phone was removed from your wallet.",
     "logout": "You signed out.",
     "expired": "Your session expired. Sign in again.",
+    "suspended": "Your wallet is suspended. Contact the Channel i Wallet admin.",
 }
 
 

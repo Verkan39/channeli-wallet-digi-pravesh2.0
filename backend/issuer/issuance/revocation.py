@@ -9,6 +9,7 @@
 | Device revoked (admin)          | all on the device    | all revoked           |
 | Wallet moved to a new phone     | all on the old phone | all but the new one's |
 | Admin revokes one credential    | that one             | kept                  |
+| Admin suspends the person       | all                  | all revoked           |
 
 Every revoked session records why, so the old phone can tell its user what
 happened (see `WalletSession.RevokeReason`).
@@ -22,7 +23,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from issuer.devices.models import HolderKeyEnrollment
-from issuer.identity.models import Person, WalletSession
+from issuer.identity.models import Person, Suspension, WalletSession
 from issuer.status.tasks import schedule_publish
 
 from .models import Credential, CredentialRevocation
@@ -75,6 +76,63 @@ def revoke_device(
     )
     revoke_sessions(enrollment.person, WalletSession.RevokeReason.DEVICE_REVOKED)
     return count
+
+
+@transaction.atomic
+def retire_below_policy_device(
+    enrollment: HolderKeyEnrollment, keep: WalletSession
+) -> int:
+    """Revokes a device whose key was enrolled under a weaker attestation
+    policy, and its credentials, when its owner next links it. `keep` (the
+    owner's current session) stays, so the phone can enrol a new key at once;
+    other sessions end, since a key that is not hardware-bound may have been
+    copied."""
+    enrollment.revoke("Enrolled before hardware attestation was required")
+    count = revoke_credentials(
+        enrollment.credentials.filter(revocation__isnull=True),
+        Reason.DEVICE_REVOKED,
+    )
+    revoke_sessions(
+        enrollment.person, WalletSession.RevokeReason.DEVICE_REVOKED, keep=keep
+    )
+    return count
+
+
+class AlreadySuspended(Exception):
+    pass
+
+
+@transaction.atomic
+def suspend_person(person: Person, reason: str, suspended_by: str) -> Suspension:
+    """Blocks the person's wallet until lifted: every credential is revoked
+    (so gates see it on their next Status List sync, even if the phone stays
+    offline) and every session ends with reason `suspended`. Their device key
+    stays enrolled, so after lifting the same phone just signs in again.
+    Sign-in, enrolment, and issuance check `Person.is_suspended`."""
+    Person.objects.select_for_update().get(pk=person.pk)
+    if person.is_suspended:
+        raise AlreadySuspended(str(person))
+    suspension = Suspension.objects.create(
+        person=person, reason=reason, suspended_by=suspended_by
+    )
+    revoke_credentials(
+        Credential.objects.filter(person=person, revocation__isnull=True),
+        Reason.SUSPENDED,
+        suspended_by,
+    )
+    revoke_sessions(person, WalletSession.RevokeReason.SUSPENDED)
+    return suspension
+
+
+@transaction.atomic
+def lift_suspension(suspension: Suspension, note: str, lifted_by: str) -> None:
+    """Ends a suspension. Nothing is re-issued or un-revoked: the person signs
+    in again and their next sync issues new credentials."""
+    if suspension.lifted_at is None:
+        suspension.lifted_at = timezone.now()
+        suspension.lifted_by = lifted_by
+        suspension.lift_note = note
+        suspension.save(update_fields=["lifted_at", "lifted_by", "lift_note"])
 
 
 def retire_replaced_device(

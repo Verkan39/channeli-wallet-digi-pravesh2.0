@@ -91,8 +91,9 @@ class KeyDescription:
         return None, False
 
     def root_of_trust(self) -> RootOfTrust | None:
-        holder, _ = self.lookup(TAG_ROOT_OF_TRUST)
-        if holder is None:
+        # Only the secure hardware can vouch for the boot state.
+        holder = self.hardware_enforced
+        if not holder.has(TAG_ROOT_OF_TRUST):
             return None
         items = der.parse_contents(
             der.expect(holder.fields[TAG_ROOT_OF_TRUST], der.SEQUENCE).value

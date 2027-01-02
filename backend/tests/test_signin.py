@@ -143,6 +143,55 @@ class TestTokenExchange:
         assert [r.status_code for r in responses] == [400, 400, 429]
         assert responses[2].json()["error"] == "throttled"
 
+    def test_a_made_up_forwarded_address_does_not_reset_the_limit(
+        self, wallet, monkeypatch
+    ):
+        monkeypatch.setattr(
+            "rest_framework.throttling.ScopedRateThrottle.THROTTLE_RATES",
+            {"auth_token": "2/min"},
+        )
+        body = {
+            "code": "ciw_c_nope",
+            "code_verifier": "v",
+            "redirect_uri": REDIRECT_URI,
+        }
+        statuses = [
+            wallet.client.post(
+                "/api/auth/token",
+                body,
+                content_type="application/json",
+                HTTP_X_FORWARDED_FOR=f"203.0.113.{n}",
+            ).status_code
+            for n in range(3)
+        ]
+        assert statuses == [400, 400, 429]
+
+    def test_behind_a_proxy_the_address_it_saw_is_used(
+        self, wallet, monkeypatch, settings
+    ):
+        monkeypatch.setattr(
+            "rest_framework.throttling.ScopedRateThrottle.THROTTLE_RATES",
+            {"auth_token": "2/min"},
+        )
+        settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "NUM_PROXIES": 1}
+        body = {
+            "code": "ciw_c_nope",
+            "code_verifier": "v",
+            "redirect_uri": REDIRECT_URI,
+        }
+
+        def post(forwarded):
+            return wallet.client.post(
+                "/api/auth/token",
+                body,
+                content_type="application/json",
+                HTTP_X_FORWARDED_FOR=forwarded,
+            ).status_code
+
+        # The client prepends junk; the proxy appends the real address.
+        assert [post(f"10.9.9.{n}, 198.51.100.7") for n in range(3)] == [400, 400, 429]
+        assert post("198.51.100.8") == 400, "another real client has its own limit"
+
 
 class TestSessionAuthentication:
     def call(self, client, header=None):

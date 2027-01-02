@@ -82,6 +82,7 @@ created.
 | `device_replaced` | The wallet moved to another phone | Deletes its credentials and key, shows the message, offers sign-in |
 | `device_revoked` | An admin removed this phone | Deletes its credentials and key, offers sign-in |
 | `not_eligible` | The person is no longer eligible for any credential | Deletes its credentials |
+| `suspended` | An admin suspended the person's wallet | Deletes its credentials (the key stays), says to contact the admin |
 | `admin` | An admin ended the session | Offers sign-in |
 | `logout` | The user signed out | Offers sign-in |
 | `expired` | 30 days passed (`ended_at` is the expiry) | Offers sign-in, then re-links its key |
@@ -126,18 +127,28 @@ to), `403` when sign-in is disabled on the server.
 ### `GET /auth/channeli/callback` (browser, Channel i mode only)
 
 Channel i's redirect URI (register it exactly, for example
-`http://localhost:8000/auth/channeli/callback`). Checks the single-use `state`
-this browser got at `/auth/wallet/start` before touching the code, exchanges
+`http://localhost:8000/auth/channeli/callback`). Finds the sign-in by its
+single-use `state` (kept on the server for 10 minutes, not in a cookie,
+because private tabs may not send the cookie back) before touching the code,
+exchanges
 the code, reads the user data and display picture, and finishes with the same
 `302 <redirect_uri>?code=…&state=…` as the seeded page.
 
-HTML error pages: `400` for a state this browser did not start (or older than
-10 minutes), an expired wallet sign-in, or a Channel i code that was already
+A repeated callback for a state that already finished (Authorise submitted
+twice, or a reload) gets the same redirect to the app within two minutes,
+without exchanging its code; the login code stays single-use.
+
+HTML error pages: `400` for an unknown state (or older than 10 minutes), an expired wallet sign-in, or a Channel i code that was already
 used or expired; `403` when the person declined consent
 (`error=access_denied`); `503` when Channel i cannot be reached.
 
 A person with no role that earns a credential can still sign in; they simply
 get no credentials.
+
+A suspended person is sent back to the app with
+`302 <redirect_uri>?error=wallet_suspended&state=…` and no code (seeded and
+Channel i modes alike); their Channel i grant is not stored. Channel i's
+authorise URL carries `prompt=login`, asking for the password every time.
 
 ### `GET, POST /auth/wallet/seeded` (browser, seeded mode only)
 
@@ -170,6 +181,7 @@ app signs in again when it expires. Only the token's SHA-256 is stored.
 Errors: `400 invalid_grant` when the code is unknown, expired, already used,
 or the verifier or `redirect_uri` does not match. The code is consumed by the
 first attempt, so it cannot be retried after a wrong verifier.
+`403 wallet_suspended` when the person was suspended after the code was issued.
 
 ### `POST /api/auth/logout`
 
@@ -294,7 +306,8 @@ Errors:
 | 403 | `fresh_sign_in_required` | `max_age_minutes` | `replace_existing` with a session older than 10 minutes; sign in again |
 | 409 | `device_already_enrolled` | `active_device` | Another phone is active and `replace_existing` was not set; `active_device` is `{"id", "platform", "registered_at"}` |
 | 409 | `device_change_too_soon` | `retry_after` | The wallet already moved within the cooldown; `retry_after` is an ISO time |
-| 409 | `key_already_registered` | | This key was enrolled before (by anyone, including a revoked device) |
+| 409 | `key_already_registered` | `reason` (`below_attestation_policy`) | This key was enrolled before (by anyone, including a revoked device), or it was enrolled while the policy was `record` and does not meet `require_hardware` (that device and its credentials are then revoked; enrol a new key) |
+| 403 | `wallet_suspended` | | The person is suspended |
 
 #### Attestation problems
 

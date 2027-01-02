@@ -115,6 +115,7 @@ class TestClient:
             "response_type": ["code"],
             "redirect_uri": ["http://testserver/auth/channeli/callback"],
             "state": ["s1"],
+            "prompt": ["login"],
         }
 
     def test_a_code_works_once(self, channeli):
@@ -289,8 +290,64 @@ class TestSignIn:
         response = client.get("/auth/channeli/callback", {**consent, "state": "forged"})
         assert response.status_code == 400
         assert channeli.grant_calls("authorization_code") == 0
-        # The state was spent: even the right one no longer works.
+        # A wrong state touches nothing: the real sign-in still finishes.
+        assert client.get("/auth/channeli/callback", consent).status_code == 302
+
+    def test_works_when_the_browser_drops_its_cookie_on_the_way_back(
+        self, client, channeli
+    ):
+        # Chrome's private tab may come back from channeli.in without the
+        # cookie it was given at /auth/wallet/start.
+        from django.test import Client
+
+        wallet = FakeWallet(client)
+        consent = channeli.consent(wallet.start()["Location"])
+        response = Client().get("/auth/channeli/callback", consent)
+        assert response.status_code == 302
+        query = parse_qs(urlsplit(response["Location"]).query)
+        assert query["state"] == [wallet.state]
+        assert wallet.exchange(query["code"][0]).status_code == 200
+
+    def test_authorise_submitted_twice_returns_the_same_result(self, client, channeli):
+        wallet = FakeWallet(client)
+        start = wallet.start()["Location"]
+        first = channeli.consent(start)
+        second = channeli.consent(start)  # a second code, the same state
+
+        one = client.get("/auth/channeli/callback", first)
+        two = client.get("/auth/channeli/callback", second)
+        reload = client.get("/auth/channeli/callback", first)
+
+        assert one.status_code == two.status_code == reload.status_code == 302
+        assert one["Location"] == two["Location"] == reload["Location"]
+        assert channeli.grant_calls("authorization_code") == 1
+        code = parse_qs(urlsplit(one["Location"]).query)["code"][0]
+        assert wallet.exchange(code).status_code == 200
+        assert wallet.exchange(code).status_code == 400, "still single-use"
+
+    def test_a_repeat_after_a_failed_callback_is_an_error(self, client, channeli):
+        wallet = FakeWallet(client)
+        start = wallet.start()["Location"]
+        state = parse_qs(urlsplit(start).query)["state"][0]
+        declined = client.get(
+            "/auth/channeli/callback", {"error": "access_denied", "state": state}
+        )
+        assert declined.status_code == 403
+        again = client.get("/auth/channeli/callback", channeli.consent(start))
+        assert again.status_code == 400
+        assert channeli.grant_calls("authorization_code") == 0
+
+    def test_a_sign_in_older_than_ten_minutes_is_refused(
+        self, client, channeli, monkeypatch
+    ):
+        import time
+
+        wallet = FakeWallet(client)
+        consent = channeli.consent(wallet.start()["Location"])
+        later = time.time() + 11 * 60
+        monkeypatch.setattr(time, "time", lambda: later)
         assert client.get("/auth/channeli/callback", consent).status_code == 400
+        assert channeli.grant_calls("authorization_code") == 0
 
     def test_a_callback_this_browser_did_not_start_is_refused(self, client, channeli):
         response = client.get("/auth/channeli/callback", {"code": "x", "state": "y"})

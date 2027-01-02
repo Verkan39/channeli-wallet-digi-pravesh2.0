@@ -46,8 +46,11 @@ flutter build apk --flavor prod --release \
 ## Sign-in and set-up
 
 1. **Sign in** (screen 1): the app opens the backend's `/auth/wallet/start`
-   in a Chrome Custom Tab (never a WebView) with PKCE S256 and a random
-   `state`. The backend identifies the person (Channel i OAuth, or the seeded
+   in a private (ephemeral) Chrome Custom Tab (never a WebView) with PKCE
+   S256 and a random `state`. The private tab never reuses Chrome's Channel i
+   login, so the password is typed every time: otherwise a borrowed phone
+   signed in to Channel i could move its owner's wallet. A suspended person
+   is sent back with `error=wallet_suspended` and told to contact the admin. The backend identifies the person (Channel i OAuth, or the seeded
    picker in development) and redirects to `ciwallet://auth/callback`. The app
    accepts only that exact address with its own `state`, then exchanges the
    one-time code for a 30-day session, kept in `flutter_secure_storage`

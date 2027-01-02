@@ -126,6 +126,12 @@ REST_FRAMEWORK = {
     },
     "EXCEPTION_HANDLER": "issuer.api.exception_handler",
     "UNAUTHENTICATED_USER": None,
+    # How many reverse proxies sit in front of Django. Rate limits key on the
+    # client address; with 0 that is the connection's own address and
+    # X-Forwarded-For is ignored, so a client can't claim a fresh address per
+    # request. Behind N trusted proxies, set N: DRF then takes the address
+    # the outermost proxy saw (Nth from the right of X-Forwarded-For).
+    "NUM_PROXIES": env.int("NUM_PROXIES", default=0),
 }
 
 _VALIDATORS_MODULE = "django.contrib.auth.password_validation"
@@ -244,10 +250,14 @@ DEVICE_REPLACEMENT_FRESH_SIGNIN_MINUTES = env.int(
 DEVICE_REPLACEMENT_COOLDOWN_HOURS = env.int(
     "DEVICE_REPLACEMENT_COOLDOWN_HOURS", default=24
 )
-# "record": always enrol and store the attestation result;
+# "record": always enrol and store the attestation result (development only);
 # "require_hardware": refuse keys not proven to be hardware-backed, generated
-# on the device by the genuine wallet, and requiring per-use user auth.
-ATTESTATION_POLICY = env.str("ATTESTATION_POLICY", default="record")
+# on the device by the genuine wallet, and requiring per-use user auth. Also
+# applied when a known key is re-linked. Defaults to require_hardware unless
+# DEBUG is on, so a production server never accepts software keys by accident.
+ATTESTATION_POLICY = env.str(
+    "ATTESTATION_POLICY", default="record" if DEBUG else "require_hardware"
+)
 # Android application IDs and release signing-certificate SHA-256 digests (hex)
 # of the genuine wallet; empty means the app check is "not configured".
 WALLET_ANDROID_PACKAGES = env.list(

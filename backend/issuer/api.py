@@ -33,6 +33,13 @@ def forbidden(code: str, detail: str, **extra) -> ApiError:
     return ApiError(status.HTTP_403_FORBIDDEN, code, detail, extra)
 
 
+def wallet_suspended() -> ApiError:
+    return forbidden(
+        "wallet_suspended",
+        "Your wallet is suspended. Contact the Channel i Wallet admin.",
+    )
+
+
 def conflict(code: str, detail: str, **extra) -> ApiError:
     return ApiError(status.HTTP_409_CONFLICT, code, detail, extra)
 

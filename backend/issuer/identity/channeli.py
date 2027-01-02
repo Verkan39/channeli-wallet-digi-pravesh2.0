@@ -93,6 +93,10 @@ def authorise_url(state: str) -> str:
             "response_type": "code",
             "redirect_uri": settings.CHANNELI_REDIRECT_URI,
             "state": state,
+            # Ask for the password every time (OIDC prompt=login). Whether
+            # Omniport honours it is for IMG to confirm; the app also opens
+            # sign-in in a private tab, so Chrome's Channel i login is unused.
+            "prompt": "login",
         }
     )
     return f"{_base()}/oauth/authorise/?{query}"

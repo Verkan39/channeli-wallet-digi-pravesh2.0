@@ -9,7 +9,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from issuer.api import bad_request, conflict, forbidden
+from issuer.api import bad_request, conflict, forbidden, wallet_suspended
 from issuer.identity.authentication import WalletPrincipal
 from issuer.identity.models import Person, WalletSession
 
@@ -56,6 +56,8 @@ def enrol_device(
     now = timezone.now()
     session = principal.session
     person = principal.person
+    if person.is_suspended:  # suspended after this session was checked
+        raise wallet_suspended()
     # The challenge is consumed before anything else, so every attempt, even
     # a failed one, uses it up and a proof can never be replayed.
     nonce = consume_challenge(session)
@@ -70,8 +72,9 @@ def enrol_device(
     except EnrolmentProofError as exc:
         raise bad_request("invalid_enrolment_proof", str(exc), reason=exc.code) from exc
 
-    # A known key needs no attestation: the proof shows this phone still holds
-    # it, and its attestation was evaluated when it was first enrolled.
+    # A known key is not attested again: the proof shows this phone still
+    # holds it, and its attestation was evaluated when it was first enrolled
+    # (re-checked against today's policy in _relink).
     existing = HolderKeyEnrollment.objects.filter(
         key_thumbprint=verified.thumbprint
     ).first()
@@ -149,6 +152,21 @@ def _relink(
             "key_already_registered",
             "This device key has already been registered and cannot be "
             "enrolled again. Generate a new key.",
+        )
+    if (
+        settings.ATTESTATION_POLICY == "require_hardware"
+        and not existing.attestation_details.get("meets_hardware_requirement")
+    ):
+        # Enrolled while the policy was "record". The key is retired and the
+        # app, seeing key_already_registered, enrols a new, attested key.
+        from issuer.issuance.revocation import retire_below_policy_device
+
+        retire_below_policy_device(existing, keep=session)
+        raise conflict(
+            "key_already_registered",
+            "This device key was enrolled before hardware attestation was "
+            "required and cannot be used any more. Generate a new key.",
+            reason="below_attestation_policy",
         )
     existing.last_seen_at = now
     existing.save(update_fields=["last_seen_at"])

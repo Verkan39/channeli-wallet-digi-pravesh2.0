@@ -261,10 +261,48 @@ class TestSessionsBelongToTheirPhone:
         assert not CredentialRevocation.objects.exists()
         assert old_session.pk != session_of(phone_a).pk
 
-    def test_relinking_needs_no_attestation_even_when_required(self, phone_a, settings):
+    def test_a_key_that_met_the_policy_relinks_without_attesting_again(
+        self, phone_a, settings
+    ):
+        HolderKeyEnrollment.objects.update(
+            attestation_details={"meets_hardware_requirement": True}
+        )
         settings.ATTESTATION_POLICY = "require_hardware"
         phone_a.sign_in("ciw-demo-aarav")
         assert enrol(phone_a, settings, phone_a.device_key).status_code == 200
+
+
+class TestPolicyTightenedAfterEnrolment:
+    """A key enrolled while the policy was "record" is not re-linked once
+    hardware attestation is required: it is retired, and the phone enrols a
+    new, attested key (the app does this on key_already_registered)."""
+
+    def test_the_old_key_is_retired_and_a_new_attested_key_enrols(
+        self, phone_a, settings, attestation_root
+    ):
+        from .test_enrolment import enrol as attested_enrol
+
+        settings.ATTESTATION_POLICY = "require_hardware"
+        old = HolderKeyEnrollment.objects.get(status="active")
+        phone_a.sign_in("ciw-demo-aarav")
+        current = session_of(phone_a)
+
+        response = enrol(phone_a, settings, phone_a.device_key)
+
+        assert response.status_code == 409
+        assert response.json()["error"] == "key_already_registered"
+        assert response.json()["reason"] == "below_attestation_policy"
+        old.refresh_from_db()
+        assert old.status == "revoked"
+        assert not Credential.objects.filter(
+            enrollment=old, revocation__isnull=True
+        ).exists()
+        current.refresh_from_db()
+        assert current.revoked_at is None, "the owner's session is kept"
+
+        new = attested_enrol(phone_a, settings, new_key(), root=attestation_root)
+        assert new.status_code == 201, "no 'active on another phone' conflict"
+        assert phone_a.sync(held=[]).json()["credentials"]
 
 
 class TestSessionEndedReasons:

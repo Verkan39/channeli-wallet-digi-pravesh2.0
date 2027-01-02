@@ -132,11 +132,12 @@ class AuthController extends Notifier<AuthState> {
   /// Any request answered `401`: the wallet on this phone stops. When the
   /// wallet moved away or this phone was removed, the key and credentials are
   /// useless and are deleted; so are the credentials of someone no longer
-  /// eligible. After an expiry or an admin ending the session, the cards stay
+  /// eligible or suspended (revoked anyway; a suspended person keeps the key,
+  /// so the same phone works again once the suspension is lifted). After an expiry or an admin ending the session, the cards stay
   /// (they are still valid) and the next sign-in re-links the same key.
   Future<void> sessionEnded(SessionEndedException e) async {
     await _store.clear();
-    if (e.deviceGone || e.reason == 'not_eligible') {
+    if (e.deviceGone || e.reason == 'not_eligible' || e.reason == 'suspended') {
       await ref.read(credentialStoreProvider).clear();
     }
     if (e.deviceGone) {

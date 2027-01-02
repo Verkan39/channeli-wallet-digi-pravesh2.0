@@ -38,7 +38,10 @@ class HolderKeyEnrollmentAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None) -> bool:
         return False
 
-    @admin.action(description="Revoke selected devices")
+    @admin.action(
+        description="Revoke selected devices (lost or stolen phone: the person "
+        "may set up a new one; to block someone, use Suspensions)"
+    )
     def revoke_devices(self, request, queryset) -> None:
         # Imported here: the issuance app depends on devices, not the reverse.
         from issuer.issuance.revocation import revoke_device

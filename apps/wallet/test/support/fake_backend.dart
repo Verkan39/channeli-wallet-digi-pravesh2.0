@@ -92,12 +92,16 @@ class FakeIssuerApi implements IssuerApi {
   /// Public keys (`x`) of every enrolled key: each can be enrolled once.
   final _enrolledKeys = <String>{};
 
+  /// Fails the code exchange (for example `403 wallet_suspended`).
+  ApiException? exchangeFailure;
+
   @override
   Future<TokenResponse> exchangeCode({
     required String code,
     required String codeVerifier,
     required String redirectUri,
   }) async {
+    if (exchangeFailure != null) throw exchangeFailure!;
     final challenge = b64Url(sha256.convert(ascii.encode(codeVerifier)).bytes);
     if (code != FakeBrowser.code || challenge != browser.lastChallenge) {
       throw const ApiException(400, 'invalid_grant', 'bad code or verifier');

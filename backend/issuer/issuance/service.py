@@ -85,6 +85,16 @@ def reconcile(
 ) -> ReconcileResult:
     """Call inside a transaction holding a lock on the person row."""
     now = now or timezone.now()
+    if person.is_suspended:
+        # Nothing is ever issued to a suspended person; anything still usable
+        # (suspend_person revokes all, so normally nothing) is revoked.
+        result = ReconcileResult()
+        leftover = list(
+            Credential.objects.filter(person=person, revocation__isnull=True)
+        )
+        revoke_credentials(leftover, Reason.SUSPENDED)
+        result.revoked.extend((c, Reason.SUSPENDED) for c in leftover)
+        return result
     try:
         attributes = get_data_source().get_person(person.channel_i_subject)
     except Exception as exc:  # noqa: BLE001 - any source failure is "unknown"

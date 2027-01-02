@@ -103,6 +103,43 @@ void main() {
       expect(find.text('Sign in with Channel i'), findsOneWidget);
     });
 
+    testWidgets('a suspended wallet is told so, with no code to exchange', (
+      tester,
+    ) async {
+      final c = await signedOut(tester);
+      backend.browser.respond = (start) => Uri.parse(
+        'ciwallet://auth/callback?error=wallet_suspended&state=${start.queryParameters['state']}',
+      );
+      await tap(tester, 'Sign in with Channel i');
+      expect(find.text(SignInProblem.suspended.message), findsOneWidget);
+      expect(backend.api.tokensIssued, 0);
+      expect(location(c), Routes.signIn);
+    });
+
+    testWidgets('a suspended error with someone else’s state is not trusted', (
+      tester,
+    ) async {
+      await signedOut(tester);
+      backend.browser.respond = (start) => Uri.parse(
+        'ciwallet://auth/callback?error=wallet_suspended&state=forged',
+      );
+      await tap(tester, 'Sign in with Channel i');
+      expect(find.text(SignInProblem.badRedirect.message), findsOneWidget);
+    });
+
+    testWidgets('suspended between the browser and the exchange', (
+      tester,
+    ) async {
+      await signedOut(tester);
+      backend.api.exchangeFailure = const ApiException(
+        403,
+        'wallet_suspended',
+        '',
+      );
+      await tap(tester, 'Sign in with Channel i');
+      expect(find.text(SignInProblem.suspended.message), findsOneWidget);
+    });
+
     testWidgets('an expired code asks to try again', (tester) async {
       await signedOut(tester);
       backend.browser.respond = (start) => Uri.parse(
@@ -332,6 +369,18 @@ void main() {
         find.text('For your safety, sign-ins last 30 days.'),
         findsOneWidget,
       );
+      expect(android.count('deleteKey'), 0);
+      expect(backend.store.deviceId, 7);
+    });
+
+    testWidgets('a suspended wallet: cards removed, key kept, admin named', (
+      tester,
+    ) async {
+      backend.api.meFailure = const SessionEndedException('suspended');
+      final c = await pumpApp(tester, backend: backend);
+      expect(location(c), Routes.signIn);
+      expect(find.text('Your wallet is suspended'), findsOneWidget);
+      expect(backend.credentials.data, isNull);
       expect(android.count('deleteKey'), 0);
       expect(backend.store.deviceId, 7);
     });

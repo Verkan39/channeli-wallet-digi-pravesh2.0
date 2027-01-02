@@ -57,6 +57,11 @@ CORE_PROBLEMS = frozenset(
         "extension_unparseable",
         "challenge_mismatch",
         "unexpected_key_parameters",
+        # Only the key's own certificate may describe a key, and every
+        # certificate above it must be a CA. Without these a genuine hardware
+        # key could sign a made-up certificate for a software key.
+        "extension_in_issuer_certificate",
+        "issuer_not_ca",
     }
 )
 HARDWARE_LEVELS = frozenset({"trusted_environment", "strongbox"})
@@ -132,6 +137,11 @@ def verify_android_attestation(
     problems: list[str] = []
     if not _chain_signatures_valid(certificates):
         problems.append("chain_signature_invalid")
+    issuers = certificates[1:]
+    if any(_describes_a_key(c) for c in issuers):
+        problems.append("extension_in_issuer_certificate")
+    if not all(_is_ca(c) for c in issuers):
+        problems.append("issuer_not_ca")
     root_key = (
         certificates[-1]
         .public_key()
@@ -184,7 +194,11 @@ def _evaluate(
     ):
         problems.append("unexpected_key_parameters")
 
-    origin_generated = _value(description, kd.TAG_ORIGIN) == kd.ORIGIN_GENERATED
+    # Security properties count only when the secure hardware enforces them;
+    # Android's own (softwareEnforced) list is what a compromised OS reports.
+    origin_generated = (
+        description.hardware_enforced.integer(kd.TAG_ORIGIN) == kd.ORIGIN_GENERATED
+    )
     if not origin_generated:
         problems.append("not_generated_in_keystore")
 
@@ -246,6 +260,26 @@ def _load_chain(chain_b64: list[str]) -> list[x509.Certificate] | None:
     return certificates
 
 
+def _describes_a_key(certificate: x509.Certificate) -> bool:
+    try:
+        certificate.extensions.get_extension_for_oid(
+            ObjectIdentifier(kd.KEY_DESCRIPTION_OID)
+        )
+    except x509.ExtensionNotFound:
+        return False
+    return True
+
+
+def _is_ca(certificate: x509.Certificate) -> bool:
+    try:
+        constraints = certificate.extensions.get_extension_for_class(
+            x509.BasicConstraints
+        )
+    except x509.ExtensionNotFound:
+        return False
+    return constraints.value.ca
+
+
 def _chain_signatures_valid(certificates: list[x509.Certificate]) -> bool:
     try:
         for child, parent in zip(certificates, certificates[1:], strict=False):
@@ -285,9 +319,30 @@ def _app_verified(app_id: kd.AttestationApplicationId | None) -> bool | None:
 
 
 def _user_auth_per_use(description: kd.KeyDescription) -> bool:
-    """True when the Keystore requires user authentication for every use:
-    a user-auth type is set, no-auth is not, and there is no validity window."""
-    auth_type = _value(description, kd.TAG_USER_AUTH_TYPE)
+    """True when the secure hardware requires user authentication for every
+    use: it enforces a user-auth type, and neither list allows no-auth or a
+    validity window."""
+    hardware = description.hardware_enforced
+    auth_type = hardware.integer(kd.TAG_USER_AUTH_TYPE)
     no_auth, _ = description.lookup(kd.TAG_NO_AUTH_REQUIRED)
     timeout = _value(description, kd.TAG_AUTH_TIMEOUT)
     return bool(auth_type) and no_auth is None and not timeout
+
+
+def recheck_enrollment_chain(chain_b64: list[str], enrolled_jwk: dict, at: datetime):
+    """Re-runs today's checks on a chain stored at enrolment. The original
+    nonce is not stored, so the challenge is taken from the chain itself: this
+    rechecks the chain and key facts, not freshness (already checked then)."""
+    certificates = _load_chain(chain_b64)
+    challenge = b""
+    if certificates is not None:
+        try:
+            extension = certificates[0].extensions.get_extension_for_oid(
+                ObjectIdentifier(kd.KEY_DESCRIPTION_OID)
+            )
+            challenge = kd.parse_key_description(extension.value.value).challenge
+        except (x509.ExtensionNotFound, der.DerError, UnicodeDecodeError):
+            pass
+    return verify_android_attestation(
+        chain_b64, challenge=challenge, enrolled_jwk=enrolled_jwk, now=at
+    )

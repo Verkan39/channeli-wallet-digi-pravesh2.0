@@ -28,6 +28,7 @@ forces every credential to be revoked and reissued, or breaks verification.
 | `DJANGO_SECRET_KEY` | Long random value (the server refuses to start with the development key when `DEBUG` is off) | Development placeholder |
 | `DJANGO_ALLOWED_HOSTS` | The public host name(s) only | `localhost,127.0.0.1` |
 | HTTPS | Serve only over HTTPS behind a reverse proxy (for example Caddy) that sets `X-Forwarded-Proto`. With `DEBUG` off, Django already enables SSL redirect, one-year HSTS, and secure session and CSRF cookies. | HTTP |
+| `NUM_PROXIES` | The number of reverse proxies in front of Django (1 for Caddy alone; 2 with Cloudflare in front of Caddy). Rate limits key on the client address this gives | `0`: `X-Forwarded-For` ignored |
 | HSTS preload | Decide once a domain exists; preload is hard to undo, so it is off | Off |
 | Application server | Replace `runserver` in `backend/Dockerfile` (`CMD`) with a production server such as gunicorn **(later, M7)** | `runserver` |
 | `LOG_LEVEL` | `INFO` or `WARNING`; keep logs free of personal data | `INFO` |
@@ -97,26 +98,38 @@ for anything real.
 - Register the issuer as a **Channel i OAuth application** with IMG early;
   it depends on their review **(later)**.
 - **The Channel i sign-in is the proof of phone ownership**: a new phone can
-  take over the wallet on its own. So the Omniport provider must make the
-  user **enter their password again** at every wallet sign-in (OAuth
-  `prompt=login`, or `max_age=0` if Omniport supports it), never reuse a
-  browser session that is already signed in **(later)**. Ask IMG whether
-  Channel i can add two-factor sign-in; it would protect the wallet too.
+  take over the wallet on its own. So the password must be typed at every
+  wallet sign-in. The app opens sign-in in a private (ephemeral) Chrome tab,
+  so Chrome's saved Channel i login is never reused (Chrome 136 or newer;
+  older browsers fall back to a normal tab), and the authorise URL carries
+  `prompt=login`. **Ask IMG whether Omniport honours `prompt=login`** (or
+  `max_age=0`); the backend cannot tell when the password was last typed.
+  Ask too whether Channel i can add two-factor sign-in; it would protect the
+  wallet too.
 
 ## 7. Devices and attestation
 
 | Setting | Production | Development |
 |---|---|---|
-| `ATTESTATION_POLICY` | `require_hardware` once the wallet app is signed and ready | `record` |
+| `ATTESTATION_POLICY` | `require_hardware` (the default when `DEBUG` is off; `check --deploy` warns if set to `record`) | `record` (the default when `DEBUG` is on) |
 | `WALLET_ANDROID_PACKAGES` | The confirmed release application IDs | `com.img.channeliwallet.stage`, `.prod` |
 | `WALLET_ANDROID_CERT_DIGESTS` | SHA-256 (hex) of the wallet's **release** signing certificate | Empty ("not configured") |
 | `DEVICE_REPLACEMENT_FRESH_SIGNIN_MINUTES` | 10 | 10 |
 | `DEVICE_REPLACEMENT_COOLDOWN_HOURS` | 24 | 24 (0 to test repeated moves) |
 
 - Sign the wallet's release builds with a **real release key**, kept safe.
-  The current Digi Pravesh app signs release builds with the debug key; that
-  must not be copied, because debug keys differ on every developer's machine
-  and would break the attestation app check.
+  Both apps currently sign release builds with the debug key (a TODO in each
+  `android/app/build.gradle.kts`); debug keys differ on every developer's
+  machine, would break the attestation app check, and let anyone build an
+  app that passes it. Put the release certificate's SHA-256 in
+  `WALLET_ANDROID_CERT_DIGESTS`.
+- A key enrolled while the policy was `record` is not re-linked under
+  `require_hardware`: that device and its credentials are revoked when its
+  owner next opens the app, which then sets up a new, attested key.
+- After changing attestation rules, or before switching to
+  `require_hardware`, run `manage.py recheck_attestations` to list active
+  devices that do not meet the hardware requirement (`--save` stores the new
+  results). Revoke any that look forged.
 - Keep `issuer/devices/data/google_roots.pem` up to date when Google
   publishes new attestation roots. Google's post-quantum root (ML-DSA) cannot
   be pinned yet; chains ending there show `untrusted_root`.
@@ -133,7 +146,7 @@ Both a Celery **worker** and **beat** must run in production:
 
 | Job | Schedule | If it stops |
 |---|---|---|
-| `refresh_eligibility` | daily | Graduates and changed data are revoked only when their wallet syncs |
+| `refresh_eligibility` | daily | Nothing visible today: it only re-checks stored data. **With Channel i, graduates and changed data are noticed only at sign-in and renewal (up to about 30 days), until this job reads Channel i itself** |
 | `refresh_attestation_status` | every 6 hours | New enrolments show `revocation_status_unknown` after 48 hours |
 | `publish_all_status_lists` (Status List re-signing) | hourly | **All verifiers fail closed after 24 hours** |
 | `publish_status_list` (after each revocation) | ~10 s after the revocation commits | Revocations wait for the hourly re-sign (up to an hour late) |
@@ -158,6 +171,11 @@ admin's **Status lists** page shows the same, and **Publish now** (or
   **(later, M6)**.
 - Expose publicly only the JWKS, Status List, health check, sign-in pages,
   and wallet API.
+- Give **Suspensions** permissions (add and change) only to central admins.
+  Suspending is the way to block someone: it revokes all their credentials
+  (gates refuse them after their next Status List sync) and blocks sign-in
+  until lifted. "Revoke device" means a lost phone (the person may set up a
+  new one) and "Revoke credential" forces a re-issue; neither blocks anyone.
 
 ## 10. Other settings to review
 

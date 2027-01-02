@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import hmac
 import logging
-import time
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
@@ -14,7 +12,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from issuer.api import bad_request
+from issuer.api import bad_request, wallet_suspended
 from issuer.datasource import channeli as channeli_source
 from issuer.datasource.base import SourceUnavailable, get_data_source
 
@@ -24,11 +22,13 @@ from .login import (
     begin_login,
     complete_login,
     consume_login_code,
-    pending_login,
+    remember_channeli_result,
+    repeated_channeli_result,
+    take_channeli_login,
 )
 from .models import Person, WalletSession
 from .pkce import is_valid_challenge, verifier_matches
-from .providers import CHANNELI_STATE_KEY, get_auth_provider, seeded_login_allowed
+from .providers import get_auth_provider, seeded_login_allowed
 from .sessions import create_session, revoke_session
 
 logger = logging.getLogger(__name__)
@@ -36,7 +36,6 @@ logger = logging.getLogger(__name__)
 _MAX_STATE_LENGTH = 512
 # Channel i's authorisation code lives 60 seconds; the consent page can take
 # longer to fill in, so the state itself may be a few minutes old.
-_CHANNELI_STATE_SECONDS = 10 * 60
 _NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 
 
@@ -121,24 +120,24 @@ def channeli_callback(request: HttpRequest) -> HttpResponse:
     """
     if settings.AUTH_PROVIDER != "channeli":
         return _error_page(request, 404, "Channel i sign-in is not enabled here.")
-    expected = request.session.pop(CHANNELI_STATE_KEY, None)
     state = request.GET.get("state", "")
-    if (
-        not expected
-        or time.time() - expected["started_at"] > _CHANNELI_STATE_SECONDS
-        or not hmac.compare_digest(state.encode(), expected["state"].encode())
-    ):
+    pending = take_channeli_login(state)
+    if pending is None:
+        repeated = repeated_channeli_result(state)
+        if repeated is not None:
+            return repeated
         return _error_page(
             request,
             400,
             "This sign-in did not start here or has expired. Start again from "
             "the Channel i Wallet app.",
         )
-    if pending_login(request) is None:
-        return _error_page(
-            request, 400, "This sign-in has expired. Start again from the wallet."
-        )
+    response = _finish_channeli_sign_in(request, pending)
+    remember_channeli_result(state, response)
+    return response
 
+
+def _finish_channeli_sign_in(request: HttpRequest, pending: dict) -> HttpResponse:
     error = request.GET.get("error")
     if error == "access_denied":
         return _error_page(
@@ -168,9 +167,10 @@ def channeli_callback(request: HttpRequest) -> HttpResponse:
         )
 
     person, _ = Person.objects.get_or_create(channel_i_subject=attributes.subject)
-    channeli_source.save_sign_in(person, tokens, attributes)
+    if not person.is_suspended:  # a suspended person's grant is not kept
+        channeli_source.save_sign_in(person, tokens, attributes)
     try:
-        return complete_login(request, attributes.subject)
+        return complete_login(request, attributes.subject, pending)
     except LoginError:
         return _error_page(
             request, 400, "This sign-in has expired. Start again from the wallet."
@@ -208,6 +208,8 @@ class TokenView(APIView):
             )
 
         person = Person.objects.get(pk=login["person_id"])
+        if person.is_suspended:  # suspended after the code was issued
+            raise wallet_suspended()
         session, token = create_session(person)
         return Response(
             {

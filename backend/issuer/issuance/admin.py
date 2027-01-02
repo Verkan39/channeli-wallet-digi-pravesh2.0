@@ -43,7 +43,10 @@ class CredentialAdmin(admin.ModelAdmin):
     def status(self, credential: Credential) -> str:
         return credential.display_status(timezone.now())
 
-    @admin.action(description="Revoke selected credentials")
+    @admin.action(
+        description="Revoke selected credentials (re-issued at the next sync if "
+        "still eligible; to block someone, use Suspensions)"
+    )
     def revoke_selected(self, request, queryset) -> None:
         count = revoke_credentials(
             queryset.filter(revocation__isnull=True),

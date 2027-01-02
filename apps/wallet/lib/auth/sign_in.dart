@@ -22,9 +22,12 @@ class CustomTabsBrowserAuth implements BrowserAuth {
       final result = await FlutterWebAuth2.authenticate(
         url: url.toString(),
         callbackUrlScheme: callbackScheme,
-        // Share Chrome's cookies, so someone already signed in to Channel i
-        // in Chrome does not have to type their password again.
-        options: const FlutterWebAuth2Options(preferEphemeral: false),
+        // A private (ephemeral) tab: Chrome's saved Channel i login is never
+        // reused, so whoever holds the phone must type the password. Without
+        // it, a borrowed phone signed in to Channel i in Chrome could move
+        // its owner's wallet. Browsers without ephemeral tabs fall back to a
+        // normal tab; the backend also sends Channel i `prompt=login`.
+        options: const FlutterWebAuth2Options(preferEphemeral: true),
       );
       return Uri.parse(result);
     } on PlatformException catch (e) {
@@ -46,7 +49,8 @@ enum SignInProblem {
   ),
   server(
     'The Channel i Wallet server had a problem. Try again in a few minutes.',
-  );
+  ),
+  suspended('Your wallet is suspended. Contact the Channel i Wallet admin.');
 
   const SignInProblem(this.message);
   final String message;
@@ -107,21 +111,28 @@ class SignInService {
       await store.write(session);
       return session;
     } on ApiException catch (e) {
-      throw SignInException(
-        e.code == 'invalid_grant'
-            ? SignInProblem.expired
-            : SignInProblem.server,
-        e.code,
-      );
+      throw SignInException(switch (e.code) {
+        'invalid_grant' => SignInProblem.expired,
+        'wallet_suspended' => SignInProblem.suspended,
+        _ => SignInProblem.server,
+      }, e.code);
     } on NetworkException catch (e) {
       throw SignInException(SignInProblem.offline, '$e');
     }
   }
 
-  /// Accepts only `ciwallet://auth/callback?code=…&state=<ours>`.
+  /// Accepts only `ciwallet://auth/callback?code=…&state=<ours>`, or the
+  /// backend's `error=wallet_suspended` for our own sign-in.
   static String _codeFrom(Uri result, String state) {
     final expected = Uri.parse(AppConfig.redirectUri);
     final params = result.queryParameters;
+    if (params['error'] == 'wallet_suspended' &&
+        params['state'] == state &&
+        result.scheme == expected.scheme &&
+        result.host == expected.host &&
+        result.path == expected.path) {
+      throw const SignInException(SignInProblem.suspended);
+    }
     final code = params['code'];
     if (result.scheme != expected.scheme ||
         result.host != expected.host ||
