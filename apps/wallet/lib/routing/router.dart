@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config/app_config.dart';
+import '../dev/key_check_screen.dart';
 import '../dev/screen_gallery.dart';
 import '../screens/account.dart';
 import '../screens/home.dart';
@@ -115,6 +116,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: Routes.devScreens,
         builder: (context, state) => const ScreenGallery(),
+      ),
+      GoRoute(
+        path: Routes.devKeyCheck,
+        builder: (context, state) => const KeyCheckScreen(),
       ),
     ],
   );

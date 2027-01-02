@@ -35,6 +35,18 @@ class ScreenGallery extends StatelessWidget {
           const SizedBox(height: 12),
           FieldGroup(
             children: [
+              ListTile(
+                leading: const Icon(Icons.key),
+                title: const Text('Key check'),
+                subtitle: const Text('Device key, fingerprint and signature'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push(Routes.devKeyCheck),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          FieldGroup(
+            children: [
               for (final (n, name, route) in _screens)
                 ListTile(
                   leading: SizedBox(width: 28, child: Text(n)),

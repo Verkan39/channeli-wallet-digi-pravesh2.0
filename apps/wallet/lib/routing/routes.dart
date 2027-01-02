@@ -21,4 +21,5 @@ abstract final class Routes {
 
   /// Stage builds only.
   static const devScreens = '/dev/screens';
+  static const devKeyCheck = '/dev/key-check';
 }

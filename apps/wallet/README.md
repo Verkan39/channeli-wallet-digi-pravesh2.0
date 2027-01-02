@@ -5,8 +5,10 @@ to Digi Pravesh 2.0 as a QR code. Plan and status: `wallet-milestones.md` in
 the assignment docs. Android only (Android 11 / API 30 or newer); iOS is not
 built (no Mac), see the milestones doc.
 
-Current state: **W1, app skeleton**. Every wireframe screen exists with sample
-data; sign-in, keys, credentials and the real QR arrive in W2–W5.
+Current state: **W2, device key**. Every wireframe screen exists with sample
+data, and the device key with its fingerprint prompt works (try it from
+"All screens → Key check" in a stage build). Sign-in, credentials and the
+real QR arrive in W3–W5.
 
 ## Build flavours
 
@@ -50,8 +52,40 @@ flutter test
 ```
 
 The tests cover the configuration rules, WCAG AA contrast for every text
-colour, navigation through all screens, and Android's tap-target, label and
-contrast guidelines on each screen.
+colour, navigation through all screens, Android's tap-target, label and
+contrast guidelines on each screen, and the key encoding with hand-made edge
+cases (leading zero bytes, sign bytes, malformed DER). `integration_test/`
+needs a phone, so it is not run in CI.
+
+## Device key
+
+The holder key lives in the Android Keystore (`lib/keys/`,
+`android/.../HolderKeyChannel.kt`):
+
+- P-256, signing only, never leaves secure hardware (StrongBox when the phone
+  has it, otherwise the TEE); phones that can only do software keys are refused
+- every signature needs a fingerprint, or the phone's PIN as the fallback, in
+  Android's own prompt; usable only while the phone is unlocked
+- adding a fingerprint does not invalidate the key (a decision: convenience
+  over forcing a fresh setup)
+- created with the enrolment nonce as the attestation challenge, so the issuer
+  can check the key's origin
+
+Android returns the public key as X.509 and signatures as DER; `key_encoding.dart`
+turns them into a JWK with exactly 32-byte coordinates and 64-byte `R ‖ S`
+signatures, rejecting anything malformed.
+
+On-device test (150 Keystore keys, 450 signatures, plus an attested wallet-style
+key), then the issuer's own attestation check on that key:
+
+```bash
+flutter test integration_test --flavor stage -d <device> | tee it.log
+cd ../../backend && uv run python tools/check_attestation.py ../apps/wallet/it.log \
+  --cert-digest <SHA-256 of the signing certificate>
+```
+
+For debug builds the certificate is `~/.android/debug.keystore`
+(`keytool -list -v -keystore ~/.android/debug.keystore -storepass android`).
 
 ## Logo and icons
 
@@ -74,7 +108,8 @@ lib/
   routing/                paths and the go_router setup (Wallet/History/Profile tabs)
   screens/                the wireframe screens (1–11)
   widgets/                shared pieces: field groups, status chips, banners
-  dev/                    sample data and the stage-only screen list
+  keys/                   device key: Keystore channel, encoding rules, signer
+  dev/                    sample data, the stage-only screen list and Key check
 ```
 
 Nothing is backed up by Android (`allowBackup=false`, data extraction rules

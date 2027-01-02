@@ -63,3 +63,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // BiometricPrompt: the fingerprint / PIN sheet that unlocks each signature.
+    implementation("androidx.biometric:biometric:1.1.0")
+}
