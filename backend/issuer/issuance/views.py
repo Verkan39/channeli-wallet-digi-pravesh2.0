@@ -105,6 +105,22 @@ def _data_source_unavailable() -> ApiError:
     )
 
 
+def _profile(person: Person) -> dict:
+    """Name and account shown in the app, from the stored data (never a
+    network call). `account` is the Channel i username, or the enrolment
+    number; never the internal subject."""
+    try:
+        attributes = get_data_source().get_person(person.channel_i_subject)
+    except Exception:  # noqa: BLE001 - cosmetic; never fail /me for it
+        attributes = None
+    if attributes is None:
+        return {"name": None, "account": None}
+    account = attributes.username or (
+        attributes.student.enrolment_number if attributes.student else ""
+    )
+    return {"name": attributes.full_name or None, "account": account or None}
+
+
 def _sign_in_required(person: Person) -> bool:
     """True when credentials can only be renewed after signing in again."""
     return get_data_source().sign_in_required(person.channel_i_subject)
@@ -147,6 +163,7 @@ class MeView(APIView):
         return Response(
             {
                 "subject": person.channel_i_subject,
+                **_profile(person),
                 "device": device_json(device) if device else None,
                 "other_device": device_summary(other) if other else None,
                 "credentials": [_summary(c, now) for c in latest.values()],

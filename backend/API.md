@@ -417,6 +417,8 @@ Wallet session. The wallet home screen:
 ```json
 {
   "subject": "ciw-demo-aarav",
+  "name": "Aarav Sharma",
+  "account": "24123001",
   "device": {"id": 7, "status": "active", "…": "as in /api/devices"},
   "other_device": null,
   "sign_in_required": false,
@@ -427,6 +429,10 @@ Wallet session. The wallet home screen:
 }
 ```
 
+`name` is the person's full name from the stored data (`null` if unknown).
+`account` is what to show as their Channel i account: the Channel i username,
+or else the enrolment number (`null` if neither is known). The `subject` is an
+internal ID and is not meant for display.
 `device` is this phone's active device (the one linked to this session), or
 `null`. `other_device` is `{"id", "platform", "registered_at"}` when the
 person's active device is a different phone, so a newly signed-in phone can

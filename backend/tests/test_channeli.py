@@ -217,9 +217,9 @@ class TestMapping:
     @pytest.mark.parametrize(
         "student",
         [
-            {"enrolmentNumber": "1", "currentYear": 2, "branch": {}},
+            {"enrolmentNumber": "1", "currentYear": 2},
             {**fake.student()["student"], "currentYear": 0},
-            {**fake.student()["student"], "currentYear": "2"},
+            {**fake.student()["student"], "currentYear": "second"},
             {**fake.student()["student"], "currentYear": True},
             "not an object",
         ],
@@ -270,7 +270,10 @@ class TestSignIn:
             "Aarav Sharma"
         )
         assert source.ChanneliDataSource().get_person("4201").photo == fake.PHOTO
-        assert wallet.api("get", "/api/me").json()["sign_in_required"] is False
+        me = wallet.api("get", "/api/me").json()
+        assert me["sign_in_required"] is False
+        assert me["name"] == "Aarav Sharma"
+        assert me["account"] == "24123001"
 
     def test_start_sends_the_browser_to_channeli(self, client, channeli):
         start = FakeWallet(client).start()
@@ -473,6 +476,18 @@ class TestRenewal:
         assert account().sign_in_required_at is None
         assert not CredentialRevocation.objects.exists()
 
+    def test_rate_limited_at_renewal_keeps_the_token(self, enrolled, channeli):
+        first = slots(enrolled.sync(held=[]))
+        token = stored_refresh_token()
+        make_renewal_due()
+        channeli.status_override["/open_auth/token/"] = (429, {"Retry-After": "60"})
+
+        response = enrolled.sync(held=list(first.values()))
+
+        assert response.status_code == 503
+        assert stored_refresh_token() == token
+        assert account().sign_in_required_at is None
+
     def test_the_new_token_survives_a_failure_after_refreshing(
         self, enrolled, channeli
     ):
@@ -561,3 +576,81 @@ def test_a_lost_encryption_key_asks_to_sign_in_and_revokes_nothing(
     response = enrolled.sync(held=list(first.values()))
     assert response.status_code == 200
     assert response.json()["sign_in_required"] is False
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_renewals_at_once_refresh_only_once(client, channeli, settings):
+    """Two requests renewing together must not both spend the refresh token
+    (the second would get invalid_grant and wrongly ask to sign in)."""
+    import threading
+
+    from django.db import connection
+
+    sign_in(FakeWallet(client), channeli)
+    age_snapshot()
+    subject = Person.objects.get().channel_i_subject
+    barrier = threading.Barrier(2)
+    errors: list[BaseException] = []
+
+    def renew() -> None:
+        try:
+            barrier.wait()
+            source.ChanneliDataSource().refresh(subject, timezone.now())
+        except BaseException as exc:  # noqa: BLE001 - reported below
+            errors.append(exc)
+        finally:
+            connection.close()
+
+    threads = [threading.Thread(target=renew) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    assert channeli.grant_calls("refresh_token") == 1
+    assert stored_refresh_token() in channeli.refresh_tokens
+    assert account().sign_in_required_at is None
+
+
+class TestStudentMapping:
+    def test_the_documented_nested_shape_maps_the_same(self):
+        flat = source.attributes_from_user_data(fake.student(), None)
+        nested = source.attributes_from_user_data(fake.documented_student(), None)
+        assert flat.student is not None
+        assert flat.residence is not None
+        assert nested == flat
+
+    def test_flat_keys_give_every_credential(self):
+        person = source.attributes_from_user_data(fake.student(), None)
+        assert [d.slot for d in credentials_for(person)] == ["student", "residence"]
+        assert person.student.branch == "Computer Science and Engineering"
+        assert person.residence.hostel_name == "Rajendra Bhawan"
+
+    def test_year_as_a_string_of_digits_is_accepted(self):
+        data = fake.student()
+        data["student"]["currentYear"] = "3"
+        attributes = source.attributes_from_user_data(data, None)
+        assert attributes.student is not None
+        assert attributes.student.current_year == 3
+
+    def test_the_warning_names_the_unusable_fields_not_their_values(self, caplog):
+        data = fake.student()
+        del data["student"]["branch department name"]
+        data["student"]["currentYear"] = "third"
+
+        with caplog.at_level("WARNING"):
+            attributes = source.attributes_from_user_data(data, None)
+
+        assert attributes.student is None
+        assert "student.branch.department.name" in caplog.text
+        assert "student.currentYear (str)" in caplog.text
+        assert "third" not in caplog.text
+        assert data["student"]["enrolmentNumber"] not in caplog.text
+
+    def test_username_is_kept_for_display_and_survives_the_snapshot(
+        self, enrolled, channeli
+    ):
+        enrolled.sync(held=[])
+        account = ChanneliAccount.objects.get()
+        assert source._decode_snapshot(account).username == "24123001"

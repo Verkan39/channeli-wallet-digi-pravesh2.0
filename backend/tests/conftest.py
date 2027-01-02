@@ -35,6 +35,19 @@ def write_pem_key(
 
 
 @pytest.fixture(autouse=True)
+def _defaults_not_the_developers_env(settings):
+    """Tests run with CI's defaults even when the local `.env` switches on
+    real Channel i sign-in. Tests that need Channel i set it up themselves
+    (see the `channeli` fixture in test_channeli.py)."""
+    settings.AUTH_PROVIDER = "seeded"
+    settings.DATA_SOURCE = "seeded"
+    settings.CHANNELI_CLIENT_ID = ""
+    settings.CHANNELI_CLIENT_SECRET = ""
+    settings.TOKEN_ENCRYPTION_KEY = ""
+    settings.CHANNELI_LOG_FIELD_NAMES = False
+
+
+@pytest.fixture(autouse=True)
 def _isolated_cache(settings):
     """Each test gets an empty in-memory cache instead of Redis, so login
     codes, enrolment challenges, and rate limits never leak between tests."""

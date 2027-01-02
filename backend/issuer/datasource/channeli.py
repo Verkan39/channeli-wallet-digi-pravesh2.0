@@ -73,6 +73,7 @@ def attributes_from_user_data(data: dict, photo: bytes | None) -> PersonAttribut
         student=_student(_dict(data.get("student"))),
         staff=_staff(_dict(data.get("facultyMember"))),
         residence=_residence(_dict(data.get("residentialInformation"))),
+        username=_text(data.get("username")),
         photo=photo,
     )
 
@@ -108,30 +109,48 @@ def _roles(value: object) -> tuple[RoleRecord, ...]:
 def _student(student: dict) -> StudentRecord | None:
     if not student:
         return None
-    branch = _dict(student.get("branch"))
-    year = student.get("currentYear")
     record = {
-        "enrolment_number": _text(student.get("enrolmentNumber")),
-        "degree": _text(_dict(branch.get("degree")).get("name")),
-        "branch": _text(branch.get("name")),
-        "department": _text(_dict(branch.get("department")).get("name")),
+        "enrolment_number": _field(student, "enrolmentNumber"),
+        "degree": _field(student, "branch.degree.name"),
+        "branch": _field(student, "branch.name"),
+        "department": _field(student, "branch.department.name"),
     }
-    if (
-        not all(record.values())
-        or isinstance(year, bool)
-        or not isinstance(year, int)
-        or not 1 <= year <= 6
-    ):
-        logger.warning("Channel i student record is incomplete; no Student ID.")
+    paths = {
+        "enrolment_number": "student.enrolmentNumber",
+        "degree": "student.branch.degree.name",
+        "branch": "student.branch.name",
+        "department": "student.branch.department.name",
+    }
+    problems = [paths[key] for key, value in record.items() if not value]
+    year = _year(student.get("currentYear"))
+    if year is None:
+        # The type only, never the value.
+        raw = student.get("currentYear")
+        problems.append(f"student.currentYear ({type(raw).__name__})")
+    if problems:
+        logger.warning(
+            "Channel i student record is incomplete; no Student ID. "
+            "Missing or unusable: %s",
+            ", ".join(problems),
+        )
         return None
     return StudentRecord(current_year=year, **record)
+
+
+def _year(value: object) -> int | None:
+    """Year of study 1-6, as a number or a string of digits."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str) and value.strip().isdigit():
+        value = int(value.strip())
+    return value if isinstance(value, int) and 1 <= value <= 6 else None
 
 
 def _staff(faculty: dict) -> tuple[StaffRecord, ...]:
     if not faculty:
         return ()
-    department = _text(_dict(faculty.get("department")).get("name"))
-    designation = _text(faculty.get("designation"))
+    department = _field(faculty, "department.name")
+    designation = _field(faculty, "designation")
     if not department or not designation:
         logger.warning("Channel i faculty record is incomplete; no staff ID.")
         return ()
@@ -143,11 +162,33 @@ def _staff(faculty: dict) -> tuple[StaffRecord, ...]:
 
 
 def _residence(info: dict) -> ResidenceRecord | None:
-    hostel = _text(_dict(info.get("residence")).get("name"))
-    room = _text(info.get("roomNumber"))
+    hostel = _field(info, "residence.name")
+    room = _field(info, "roomNumber")
     if not hostel or not room:
         return None
     return ResidenceRecord(hostel_name=hostel, room_number=room)
+
+
+def _field(record: dict, path: str) -> str:
+    """Text at a scoped field path such as `branch.degree.name`.
+
+    Omniport's docs show nested objects (`{"branch": {"degree": {"name"}}}`),
+    but channeli.in sends related fields flattened, with spaces in the key
+    (`{"branch degree name": ...}`). Both are accepted: the nested path, the
+    fully flat key, and any mix of the two.
+    """
+    parts = path.split(".")
+    for split in range(len(parts), 0, -1):
+        key = " ".join(parts[:split])
+        if key in record:
+            rest = ".".join(parts[split:])
+            value = record[key]
+            if not rest:
+                return _text(value)
+            found = _field(_dict(value), rest)
+            if found:
+                return found
+    return ""
 
 
 def _dict(value: object) -> dict:
@@ -179,6 +220,7 @@ def _decode_snapshot(account: ChanneliAccount) -> PersonAttributes:
         student=StudentRecord(**data["student"]) if data["student"] else None,
         staff=tuple(StaffRecord(**s) for s in data["staff"]),
         residence=ResidenceRecord(**data["residence"]) if data["residence"] else None,
+        username=data.get("username", ""),
         photo=photo,
     )
 

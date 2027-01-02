@@ -23,7 +23,9 @@ PHOTO = b"\x89PNG\r\n\x1a\n" + b"fake-picture" * 10
 
 
 def student(user_id: int = 4201, **changes) -> dict:
-    """User data shaped like Omniport's documented example, fully scoped."""
+    """User data as channeli.in really sends it, fully scoped: related fields
+    are flattened into keys with spaces ("branch degree name"), unlike the
+    nested objects in Omniport's docs (see `documented_student`)."""
     data = {
         "userId": user_id,
         "username": "24123001",
@@ -40,19 +42,31 @@ def student(user_id: int = 4201, **changes) -> dict:
             "endDate": "2028-05-31",
             "currentYear": 2,
             "currentSemester": 4,
-            "branch": {
-                "name": "Computer Science and Engineering",
-                "degree": {"name": "Bachelor of Technology"},
-                "department": {"name": "Computer Science and Engineering"},
-            },
+            "branch name": "Computer Science and Engineering",
+            "branch degree name": "Bachelor of Technology",
+            "branch department name": "Computer Science and Engineering",
         },
         "residentialInformation": {
-            "residence": {"name": "Rajendra Bhawan"},
+            "residence name": "Rajendra Bhawan",
             "roomNumber": "B-214",
         },
     }
     for key, value in changes.items():
         data[key] = value
+    return data
+
+
+def documented_student(user_id: int = 4201) -> dict:
+    """The same person in the nested shape of Omniport's documentation."""
+    data = student(user_id)
+    record = data["student"]
+    record["branch"] = {
+        "name": record.pop("branch name"),
+        "degree": {"name": record.pop("branch degree name")},
+        "department": {"name": record.pop("branch department name")},
+    }
+    info = data["residentialInformation"]
+    info["residence"] = {"name": info.pop("residence name")}
     return data
 
 
@@ -69,7 +83,7 @@ def faculty(user_id: int = 7301) -> dict:
         },
         "facultyMember": {
             "designation": "Associate Professor",
-            "department": {"name": "Electrical Engineering"},
+            "department name": "Electrical Engineering",
             "employeeId": "E7301",
             "startDate": "2015-01-01",
             "endDate": None,

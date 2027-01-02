@@ -61,6 +61,9 @@ class PersonAttributes:
     student: StudentRecord | None = None
     staff: tuple[StaffRecord, ...] = ()
     residence: ResidenceRecord | None = None
+    # What the person signs in to Channel i with, for display only (the
+    # subject is Channel i's internal numeric ID). Never part of a credential.
+    username: str = ""
     # The original display-picture file bytes, exactly as the photo source
     # returns them; `photo_hash` is computed over these bytes.
     photo: bytes | None = field(default=None, repr=False)
