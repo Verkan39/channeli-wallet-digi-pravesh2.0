@@ -3,6 +3,7 @@ import 'package:channeli_wallet/app.dart';
 import 'package:channeli_wallet/auth/session.dart';
 import 'package:channeli_wallet/auth/sign_in.dart';
 import 'package:channeli_wallet/config/app_config.dart';
+import 'package:channeli_wallet/credentials/credential_store.dart';
 import 'package:channeli_wallet/dev/preview_mode.dart';
 import 'package:channeli_wallet/routing/router.dart';
 import 'package:channeli_wallet/routing/routes.dart';
@@ -15,7 +16,9 @@ import 'support/fake_backend.dart';
 final stage = AppConfig(
   flavor: Flavor.stage,
   backendUrl: Uri.parse('http://localhost:8000'),
-  issuerId: 'http://localhost:8000',
+  // The test issuer's identifier (test-vectors), so synced test credentials
+  // verify.
+  issuerId: 'https://issuer.example',
   verifierAudience: 'digipravesh://verifier',
   qrRefresh: const Duration(seconds: 30),
 );
@@ -38,6 +41,7 @@ Future<ProviderContainer> pumpApp(
 }) async {
   final b = backend ?? TestBackend();
   if (signedIn && b.store.session == null) {
+    // As after set-up: this phone's key is enrolled and linked.
     b.store
       ..session = const Session(
         token: 'ciw_s_0',
@@ -45,6 +49,8 @@ Future<ProviderContainer> pumpApp(
         linked: true,
       )
       ..deviceId = 7;
+    b.android.hasKey = true;
+    b.api.holderJwk = b.android.key.publicJwk;
   }
   // A typical phone screen, so layouts are tested at real size.
   tester.view.physicalSize = const Size(1080, 2400);
@@ -56,18 +62,33 @@ Future<ProviderContainer> pumpApp(
       sessionStoreProvider.overrideWithValue(b.store),
       issuerApiProvider.overrideWithValue(b.api),
       browserAuthProvider.overrideWithValue(b.browser),
+      credentialStoreProvider.overrideWithValue(b.credentials),
+      clockProvider.overrideWithValue(b.clock),
     ],
   );
   addTearDown(container.dispose);
   await tester.pumpWidget(
     UncontrolledProviderScope(container: container, child: const WalletApp()),
   );
-  await tester.pumpAndSettle();
+  await settle(tester);
   return container;
 }
 
 Future<void> tap(WidgetTester tester, String text) async {
   await tester.tap(find.text(text));
+  await settle(tester);
+}
+
+/// Like pumpAndSettle, but also lets real asynchronous work finish:
+/// signature checks in `jose` (credential verification during sync) do not
+/// complete on the test's fake clock alone.
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 3; i++) {
+    await tester.pumpAndSettle();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+  }
   await tester.pumpAndSettle();
 }
 
@@ -90,7 +111,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await tap(tester, 'History');
-    expect(find.text('Clear history'), findsOneWidget);
+    expect(find.text('Nothing shared yet'), findsOneWidget);
+    expect(find.text('Clear history'), findsNothing);
     await tap(tester, 'Profile');
     expect(find.text('Sign out'), findsOneWidget);
     expect(find.text('Update now'), findsNothing);
@@ -161,8 +183,9 @@ void main() {
     expect(find.text('Who is asking?'), findsOneWidget);
   });
 
-  testWidgets('screen 8 shows the calm renewal banner', (tester) async {
+  testWidgets('screen 8 preview shows the calm renewal banner', (tester) async {
     final c = await pumpApp(tester);
+    c.read(previewModeProvider).value = true;
     c.read(routerProvider).go(Routes.walletCantRenew);
     await tester.pumpAndSettle();
     expect(find.text('Some credentials expire soon'), findsOneWidget);

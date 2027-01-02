@@ -67,6 +67,42 @@ credentials still work until they expire); a `401 session_ended` signs out,
 and when the wallet moved to another phone (or an admin removed this one) the
 device key is deleted too and screen 10 says when it happened.
 
+### Credentials on the phone
+
+The app syncs (`POST /api/credentials/sync`) when it opens, when it comes back
+to the foreground, and right after set-up. There is no background sync: cards
+are renewed in their last 7 days of 30, so opening the app in that week is
+enough, and a card that expired meanwhile renews on the next online open.
+
+- Each new credential is checked with `credential_core`'s
+  `IssuedCredentialVerifier` before it is kept: the issuer's signature
+  against the cached JWKS (fetched again once if the signing key is new),
+  `iss`, every disclosure matching the signed digests, and the binding to this
+  phone's key. A credential that fails is thrown away and logged by type and
+  reason only. A phone clock up to a day behind is tolerated for this check.
+- Cards, the issuer keys, and the last sync time are stored encrypted
+  (`flutter_secure_storage`), tied to the signed-in person, so someone else
+  signing in on the phone never sees them.
+- Status comes from the stored expiry, so cards show Valid, Expiring soon or
+  Expired correctly offline. When the issuer says to discard a credential,
+  the signed credential is deleted (it can never be shared) but the card
+  stays, greyed, as Revoked or Expired until a new one for that slot arrives.
+- Screen 8's banner appears only when a card expires within 7 days and
+  syncing has failed for over a day.
+- Credentials are deleted on sign-out, when the wallet moves to another
+  phone, when an admin removes the phone, and when the person is no longer
+  eligible; they stay through an expired session, since they still work.
+- The details screen lists the verified fields. "Photo" is a row, as in the
+  design: the credential carries only a hash of the Channel i picture, and no
+  image is kept on the phone.
+
+Sharing history (W5) is kept only on the phone that showed the QR code. The
+backend never learns what was shared, when, or with which gate, so there is
+nothing to copy to another phone: after the wallet moves, the new phone starts
+with empty history, and the old phone deletes its history along with its
+credentials and key. This is deliberate, so the issuer cannot track where
+people go.
+
 Stage builds have a screen gallery ("All screens") that previews every screen
 with sample data without signing in; a real sign-in ends the preview.
 
@@ -96,7 +132,10 @@ flutter test
 ```
 
 The tests cover the configuration rules, WCAG AA contrast for every text
-colour, sign-in and set-up against a fake backend and Keystore (PKCE and
+colour, sync against a fake issuer that signs real SD-JWTs with the test issuer key
+(renewal, revocation, tampering, wrong key, key rotation, clock skew, offline),
+the Python backend's own vector credentials, the home, details and history
+screens with real and missing cards, sign-in and set-up against a fake backend and Keystore (PKCE and
 `state` checks, moving from another phone, the move guards, re-linking,
 ended sessions), the HTTP client's error handling, navigation through all
 screens, Android's tap-target, label and
@@ -158,6 +197,7 @@ lib/
   keys/                   device key: Keystore channel, encoding rules, signer
   api/                    the issuer backend's wallet API (backend/API.md)
   auth/                   sign-in (PKCE, Custom Tabs), session storage, set-up, sign-in state
+  credentials/            sync, verification, encrypted card storage, card display model
   dev/                    sample data, the stage-only screen list and Key check
 ```
 

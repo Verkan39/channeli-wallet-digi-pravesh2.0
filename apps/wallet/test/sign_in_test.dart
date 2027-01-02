@@ -22,7 +22,7 @@ void main() {
 
   setUp(() {
     android = FakeAndroid();
-    backend = TestBackend();
+    backend = TestBackend(android: android);
   });
 
   Future<ProviderContainer> signedOut(WidgetTester tester) =>

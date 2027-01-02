@@ -4,11 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'navigation_test.dart' show pumpApp, prod;
 import 'support/fake_android.dart';
+import 'support/fake_backend.dart';
 
 void main() {
   testWidgets('key check creates a key, signs and verifies', (tester) async {
-    FakeAndroid();
-    final c = await pumpApp(tester);
+    final c = await pumpApp(tester, signedIn: false, backend: TestBackend());
     c.read(routerProvider).push(Routes.devKeyCheck);
     await tester.pumpAndSettle();
     expect(find.text('Screen lock set'), findsOneWidget);
@@ -30,7 +30,11 @@ void main() {
 
   testWidgets('a cancelled prompt shows the reason', (tester) async {
     final android = FakeAndroid()..hasKey = true;
-    final c = await pumpApp(tester);
+    final c = await pumpApp(
+      tester,
+      signedIn: false,
+      backend: TestBackend(android: android),
+    );
     c.read(routerProvider).push(Routes.devKeyCheck);
     await tester.pumpAndSettle();
     android.failWith = 'cancelled';
@@ -43,8 +47,12 @@ void main() {
   });
 
   testWidgets('production builds cannot open key check', (tester) async {
-    FakeAndroid();
-    final c = await pumpApp(tester, config: prod);
+    final c = await pumpApp(
+      tester,
+      config: prod,
+      signedIn: false,
+      backend: TestBackend(),
+    );
     c.read(routerProvider).go(Routes.devKeyCheck);
     await tester.pumpAndSettle();
     expect(find.text('Key check'), findsNothing);

@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_controller.dart';
+import '../credentials/credential_store.dart';
+import '../credentials/wallet_controller.dart';
 import '../dev/preview_mode.dart';
 import '../dev/sample_data.dart';
 import '../routing/routes.dart';
@@ -11,11 +13,13 @@ import '../widgets/common.dart';
 import '../widgets/dates.dart';
 
 /// Screen 11: what was shared, kept only on this phone (W5 records it).
-class HistoryScreen extends StatelessWidget {
+class HistoryScreen extends ConsumerWidget {
   const HistoryScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // W5 records real shares; until then only the stage preview has samples.
+    if (!ref.watch(previewModeProvider).value) return const _NoHistory();
     final days = <String>[];
     for (final s in sampleHistory) {
       if (!days.contains(s.day)) days.add(s.day);
@@ -72,6 +76,38 @@ class HistoryScreen extends StatelessWidget {
   }
 }
 
+class _NoHistory extends StatelessWidget {
+  const _NoHistory();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('History')),
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.history, size: 40, color: AppColors.textMuted),
+            const SizedBox(height: 8),
+            Text(
+              'Nothing shared yet',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Each time you share a credential, it is listed here. The list '
+              'stays on this phone and is never sent anywhere.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.textMuted),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 /// Screen 9. W6 fills in the real device and key details.
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -100,6 +136,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final me = auth is SignedIn ? auth.me : null;
     final name = preview ? 'Aarav Sharma' : (me?.name ?? '—');
     final account = preview ? '24123001' : (me?.account ?? '—');
+    final lastSync = ref.watch(walletControllerProvider).lastSync;
+    final updated = preview
+        ? 'Today, 09:42'
+        : lastSync == null
+        ? 'Not yet'
+        : _capitalise(
+            formatUpdated(lastSync, now: ref.watch(clockProvider).now()),
+          );
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
       body: ListView(
@@ -114,12 +158,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ),
           const SizedBox(height: 8),
           const SectionLabel('This phone'),
-          // W6 fills these from the device and the last sync.
-          const FieldGroup(
+          // W6 fills the device rows from the phone itself.
+          FieldGroup(
             children: [
-              FieldRow('Device', 'moto g45 5G'),
-              FieldRow('Key protection', 'Hardware-backed'),
-              FieldRow('Last updated', 'Today, 09:42'),
+              const FieldRow('Device', 'moto g45 5G'),
+              const FieldRow('Key protection', 'Hardware-backed'),
+              FieldRow('Last updated', updated),
             ],
           ),
         ],
@@ -202,3 +246,6 @@ class MovedScreen extends ConsumerWidget {
     );
   }
 }
+
+String _capitalise(String s) =>
+    s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';

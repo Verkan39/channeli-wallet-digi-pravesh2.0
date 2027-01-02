@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../dev/sample_data.dart';
+import 'package:credential_core/credential_core.dart';
+
 import '../theme/app_colors.dart';
 
 /// The app icon (logo on its lavender tile). Decorative next to the app name,
@@ -96,30 +97,30 @@ class FieldRow extends StatelessWidget {
 /// Credential status as icon + word (never colour alone).
 class StatusChip extends StatelessWidget {
   const StatusChip(this.status, {super.key});
-  final CredentialStatus status;
+  final CredentialDisplayStatus status;
 
   @override
   Widget build(BuildContext context) {
     final (label, icon, fg, bg) = switch (status) {
-      CredentialStatus.valid => (
+      CredentialDisplayStatus.valid => (
         'Valid',
         Icons.check,
         AppColors.valid,
         AppColors.validBg,
       ),
-      CredentialStatus.expiringSoon => (
+      CredentialDisplayStatus.expiringSoon => (
         'Expiring soon',
         Icons.info_outline,
         AppColors.expiring,
         AppColors.expiringBg,
       ),
-      CredentialStatus.expired => (
+      CredentialDisplayStatus.expired => (
         'Expired',
         Icons.close,
         AppColors.danger,
         AppColors.dangerBg,
       ),
-      CredentialStatus.revoked => (
+      CredentialDisplayStatus.revoked => (
         'Revoked',
         Icons.close,
         AppColors.danger,

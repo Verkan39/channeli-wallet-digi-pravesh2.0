@@ -1,10 +1,10 @@
 /// Fictional data for the W1 placeholder screens, matching the wireframes.
 ///
-/// Replaced in W4 by credentials synced from the issuer and checked with
-/// `credential_core`. Nothing here is real or sent anywhere.
+/// Shown only in the stage screen gallery's preview; signed-in screens use
+/// the synced, verified credentials. Nothing here is real or sent anywhere.
 library;
 
-enum CredentialStatus { valid, expiringSoon, expired, revoked }
+import 'package:credential_core/credential_core.dart';
 
 class SampleCredential {
   const SampleCredential({
@@ -22,7 +22,7 @@ class SampleCredential {
   final String kind;
   final String title;
   final String summary;
-  final CredentialStatus status;
+  final CredentialDisplayStatus status;
 
   /// Label → value, in display order. Placeholders until Channel i OAuth
   /// settles the real field names.
@@ -37,7 +37,7 @@ const sampleCredentials = [
     kind: 'Student',
     title: 'Student ID',
     summary: 'B.Tech · Computer Science',
-    status: CredentialStatus.valid,
+    status: CredentialDisplayStatus.valid,
     fields: [
       ('Role', 'Student'),
       ('Degree', 'B.Tech'),
@@ -53,7 +53,7 @@ const sampleCredentials = [
     kind: 'Residence',
     title: 'Residence',
     summary: 'Rajendra Bhawan',
-    status: CredentialStatus.expiringSoon,
+    status: CredentialDisplayStatus.expiringSoon,
     fields: [
       ('Hostel name', 'Rajendra Bhawan'),
       ('Room number', 'A-101'),

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/issuer_api.dart';
+import '../credentials/credential_store.dart';
 import '../keys/holder_key.dart';
 import 'session.dart';
 import '../dev/preview_mode.dart';
@@ -80,6 +81,36 @@ class AuthController extends Notifier<AuthState> {
     await refreshMe();
   }
 
+  /// Sync reported whether renewals need a new Channel i sign-in.
+  void setSignInRequired(bool value) {
+    final current = state;
+    if (current is! SignedIn || current.signInRequired == value) return;
+    final me = current.me;
+    state = SignedIn(
+      current.session,
+      me: me == null
+          ? Me(subject: current.session.subject, signInRequired: value)
+          : Me(
+              subject: me.subject,
+              name: me.name,
+              account: me.account,
+              deviceId: me.deviceId,
+              otherDevice: me.otherDevice,
+              signInRequired: value,
+            ),
+    );
+  }
+
+  /// The server says this session has no linked phone (or the key is gone):
+  /// the router goes back to set-up, which re-links or makes a new key.
+  Future<void> relinkNeeded() async {
+    final current = state;
+    if (current is! SignedIn || !current.linked) return;
+    final session = current.session.copyWith(linked: false);
+    await _store.write(session);
+    state = SignedIn(session, me: current.me);
+  }
+
   /// Fetches `/api/me` (the name and `sign_in_required`). Offline or server
   /// trouble keeps what is shown; an ended session signs out.
   Future<void> refreshMe() async {
@@ -99,10 +130,15 @@ class AuthController extends Notifier<AuthState> {
   }
 
   /// Any request answered `401`: the wallet on this phone stops. When the
-  /// wallet moved away or this phone was removed, the key is useless and is
-  /// deleted too (W4 also deletes the credentials).
+  /// wallet moved away or this phone was removed, the key and credentials are
+  /// useless and are deleted; so are the credentials of someone no longer
+  /// eligible. After an expiry or an admin ending the session, the cards stay
+  /// (they are still valid) and the next sign-in re-links the same key.
   Future<void> sessionEnded(SessionEndedException e) async {
     await _store.clear();
+    if (e.deviceGone || e.reason == 'not_eligible') {
+      await ref.read(credentialStoreProvider).clear();
+    }
     if (e.deviceGone) {
       try {
         await ref.read(holderKeyStoreProvider).deleteKey(walletKeyAlias);
@@ -127,6 +163,9 @@ class AuthController extends Notifier<AuthState> {
       }
     }
     await _store.clear();
+    // Signing out removes the credentials from this phone (W6 also clears
+    // the sharing history).
+    await ref.read(credentialStoreProvider).clear();
     state = const SignedOut();
   }
 

@@ -133,6 +133,79 @@ class EnrolResult {
   final bool attestationVerified;
 }
 
+/// One credential's metadata, as in the sync response's `active` list.
+class CredentialInfo {
+  const CredentialInfo({
+    required this.slot,
+    required this.credentialType,
+    required this.jti,
+    required this.issuedAt,
+    required this.expiresAt,
+    required this.status,
+  });
+
+  factory CredentialInfo.fromJson(Map<String, Object?> json) => CredentialInfo(
+    slot: json['slot']! as String,
+    credentialType: json['credential_type']! as String,
+    jti: json['jti']! as String,
+    issuedAt: DateTime.parse(json['issued_at']! as String),
+    expiresAt: DateTime.parse(json['expires_at']! as String),
+    status: json['status'] as String? ?? 'valid',
+  );
+
+  /// `student`, `residence`, or `facultyStaff:<role>`.
+  final String slot;
+  final String credentialType;
+  final String jti;
+  final DateTime issuedAt;
+  final DateTime expiresAt;
+
+  /// `valid`, `expiring_soon`, `expired` or `revoked`.
+  final String status;
+}
+
+/// A newly issued credential: its metadata and the signed SD-JWT.
+class IssuedCredential {
+  const IssuedCredential(this.info, this.sdJwt);
+  final CredentialInfo info;
+  final String sdJwt;
+}
+
+/// `POST /api/credentials/sync` (backend/API.md, "Credentials").
+class SyncResponse {
+  const SyncResponse({
+    required this.credentials,
+    required this.delete,
+    required this.active,
+    this.signInRequired = false,
+  });
+
+  factory SyncResponse.fromJson(Map<String, Object?> json) => SyncResponse(
+    credentials: [
+      for (final c in (json['credentials'] as List? ?? const []).cast<Map>())
+        IssuedCredential(
+          CredentialInfo.fromJson(c.cast()),
+          c['sd_jwt']! as String,
+        ),
+    ],
+    delete: (json['delete'] as List? ?? const []).cast<String>(),
+    active: [
+      for (final c in (json['active'] as List? ?? const []).cast<Map>())
+        CredentialInfo.fromJson(c.cast()),
+    ],
+    signInRequired: json['sign_in_required'] as bool? ?? false,
+  );
+
+  final List<IssuedCredential> credentials;
+
+  /// Held credential IDs to discard.
+  final List<String> delete;
+
+  /// The newest usable credential per slot after this sync.
+  final List<CredentialInfo> active;
+  final bool signInRequired;
+}
+
 abstract interface class IssuerApi {
   Future<TokenResponse> exchangeCode({
     required String code,
@@ -148,6 +221,12 @@ abstract interface class IssuerApi {
   });
   Future<Me> me(String token);
   Future<void> logout(String token);
+
+  /// [held] lists the IDs of the credentials this phone stores.
+  Future<SyncResponse> sync(String token, {required List<String> held});
+
+  /// The issuer's public signing keys (`/.well-known/jwks.json`).
+  Future<List<Map<String, Object?>>> jwks();
 }
 
 class HttpIssuerApi implements IssuerApi {
@@ -227,6 +306,27 @@ class HttpIssuerApi implements IssuerApi {
   @override
   Future<void> logout(String token) async {
     await _send('POST', '/api/auth/logout', token: token, body: {});
+  }
+
+  @override
+  Future<SyncResponse> sync(String token, {required List<String> held}) async =>
+      SyncResponse.fromJson(
+        await _send(
+          'POST',
+          '/api/credentials/sync',
+          token: token,
+          body: {'held': held},
+        ),
+      );
+
+  @override
+  Future<List<Map<String, Object?>>> jwks() async {
+    final keys = (await _send('GET', '/.well-known/jwks.json'))['keys'];
+    if (keys is! List) return const [];
+    return [
+      for (final k in keys)
+        if (k is Map) k.cast<String, Object?>(),
+    ];
   }
 
   Future<Map<String, Object?>> _send(

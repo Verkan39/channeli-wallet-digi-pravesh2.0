@@ -11,7 +11,9 @@ abstract final class Routes {
   static const history = '/history';
   static const profile = '/profile';
 
-  static String credential(String id) => '/wallet/credential/$id';
+  /// [id] is the card's slot; Faculty/Staff slots contain a colon.
+  static String credential(String id) =>
+      '/wallet/credential/${Uri.encodeComponent(id)}';
 
   /// Screen 8 preview in stage builds; W4 derives this state from sync.
   static const walletCantRenew = '/wallet?state=cant-renew';

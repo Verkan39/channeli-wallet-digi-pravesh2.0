@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_controller.dart';
 import '../config/app_config.dart';
+import '../credentials/wallet_controller.dart';
 import '../dev/key_check_screen.dart';
 import '../dev/preview_mode.dart';
 import '../dev/screen_gallery.dart';
@@ -171,12 +172,40 @@ final routerProvider = Provider<GoRouter>((ref) {
 });
 
 /// Wallet / History / Profile bottom navigation around the tab screens.
-class TabShell extends StatelessWidget {
+///
+/// Coming back to the app syncs the cards and checks whether renewals need a
+/// new sign-in, whichever tab is open.
+class TabShell extends ConsumerStatefulWidget {
   const TabShell({super.key, required this.shell});
   final StatefulNavigationShell shell;
 
   @override
+  ConsumerState<TabShell> createState() => _TabShellState();
+}
+
+class _TabShellState extends ConsumerState<TabShell> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        ref.read(authControllerProvider.notifier).refreshMe();
+        ref.read(walletControllerProvider.notifier).sync();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final shell = widget.shell;
     return Scaffold(
       body: shell,
       bottomNavigationBar: DecoratedBox(

@@ -16,6 +16,14 @@ class TestP256Key {
   /// SubjectPublicKeyInfo DER, as `PublicKey.getEncoded()` returns.
   Uint8List get spki => Uint8List.fromList([...spkiHeader, ...x, ...y]);
 
+  /// The public key as a JWK with 32-byte coordinates, as the wallet sends it.
+  Map<String, Object?> get publicJwk => {
+    'kty': 'EC',
+    'crv': 'P-256',
+    'x': base64Url.encode(x).replaceAll('=', ''),
+    'y': base64Url.encode(y).replaceAll('=', ''),
+  };
+
   /// A DER ECDSA signature over [data], as `Signature.sign()` returns.
   Uint8List signDer(List<int> data) {
     final raw = _key.sign(data, algorithm: 'ES256');

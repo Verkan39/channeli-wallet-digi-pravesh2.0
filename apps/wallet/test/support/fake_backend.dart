@@ -3,8 +3,12 @@ import 'dart:convert';
 import 'package:channeli_wallet/api/issuer_api.dart';
 import 'package:channeli_wallet/auth/session.dart';
 import 'package:channeli_wallet/auth/sign_in.dart';
+import 'package:channeli_wallet/credentials/credential_store.dart';
 import 'package:channeli_wallet/keys/key_encoding.dart';
 import 'package:crypto/crypto.dart';
+
+import 'fake_android.dart';
+import 'test_issuer.dart';
 
 /// Stands in for the system browser: plays the backend's sign-in and returns
 /// the `ciwallet://` redirect, like a person finishing sign-in on Channel i.
@@ -32,10 +36,41 @@ class FakeBrowser implements BrowserAuth {
   }
 }
 
-/// The issuer API as backend/API.md describes it, in memory.
+class _Issued {
+  _Issued(this.info, this.sdJwt);
+  final CredentialInfo info;
+  final String sdJwt;
+  bool revoked = false;
+}
+
+/// The issuer API as backend/API.md describes it, in memory, including the
+/// sync rules: issue a slot's credential when there is no usable one, when
+/// the wallet lacks it, or in its last 7 days; discard what is not usable.
 class FakeIssuerApi implements IssuerApi {
-  FakeIssuerApi(this.browser);
+  FakeIssuerApi(this.browser, this.clock);
   final FakeBrowser browser;
+  final FixedClock clock;
+
+  /// Slot → (credential type, claims) the person currently qualifies for.
+  final eligible = <String, (String, Map<String, Object?>)>{
+    'student': ('student', aaravStudent),
+    'residence': ('residence', aaravResidence),
+  };
+  Duration lifetime = const Duration(days: 30);
+
+  /// The public key credentials are bound to: the last enrolled key.
+  Map<String, Object?>? holderJwk;
+
+  /// Thrown by every sync (offline, server trouble).
+  Exception? syncFailure;
+
+  /// Changes each issued credential before sending it (tampering tests).
+  String Function(String sdJwt)? tamper;
+  Exception? jwksFailure;
+  int jwksCalls = 0;
+  final heldSeen = <List<String>>[];
+  final _issued = <String, _Issued>{};
+  var _jtiCounter = 0;
 
   String name = 'Aarav Sharma';
   String subject = 'ciw-demo-aarav';
@@ -88,7 +123,7 @@ class FakeIssuerApi implements IssuerApi {
     final p = _json(payload);
     if (h['typ'] != 'enrol+jwt' ||
         p['nonce'] != _nonce ||
-        p['aud'] != 'http://localhost:8000') {
+        p['aud'] != TestIssuer.issuer) {
       throw const ApiException(400, 'invalid_enrolment_proof', 'bad proof');
     }
     _nonce = null;
@@ -110,6 +145,7 @@ class FakeIssuerApi implements IssuerApi {
       'relink': relink,
     });
     _enrolledKeys.add(x);
+    holderJwk = (h['jwk']! as Map).cast();
     otherDevice = null;
     return EnrolResult(
       deviceId: relink ? nextDeviceId - 1 : nextDeviceId++,
@@ -134,14 +170,107 @@ class FakeIssuerApi implements IssuerApi {
   @override
   Future<void> logout(String token) async => loggedOut.add(token);
 
+  @override
+  Future<SyncResponse> sync(String token, {required List<String> held}) async {
+    heldSeen.add(held);
+    if (meFailure is SessionEndedException) throw meFailure!;
+    if (syncFailure != null) throw syncFailure!;
+    final now = clock.now();
+    final fresh = <IssuedCredential>[];
+    eligible.forEach((slot, value) {
+      final current = _issued[slot];
+      final usable =
+          current != null &&
+          !current.revoked &&
+          current.info.expiresAt.isAfter(now);
+      final renew =
+          usable &&
+          current.info.expiresAt.difference(now) <= const Duration(days: 7);
+      if (!usable || !held.contains(current.info.jti) || renew) {
+        final issued = _issue(slot, value.$1, value.$2, now);
+        _issued[slot] = issued;
+        fresh.add(
+          IssuedCredential(
+            issued.info,
+            tamper?.call(issued.sdJwt) ?? issued.sdJwt,
+          ),
+        );
+      }
+    });
+    for (final entry in _issued.entries) {
+      if (!eligible.containsKey(entry.key)) entry.value.revoked = true;
+    }
+    final active = [
+      for (final i in _issued.values)
+        if (!i.revoked && i.info.expiresAt.isAfter(now)) i.info,
+    ];
+    final usableIds = {for (final a in active) a.jti};
+    return SyncResponse(
+      credentials: fresh,
+      delete: [
+        for (final jti in held)
+          if (!usableIds.contains(jti)) jti,
+      ],
+      active: active,
+      signInRequired: signInRequired,
+    );
+  }
+
+  /// An admin revokes the slot's credential.
+  void revoke(String slot) => _issued[slot]!.revoked = true;
+
+  _Issued _issue(
+    String slot,
+    String type,
+    Map<String, Object?> claims,
+    DateTime now,
+  ) {
+    final jti = 'jti-${++_jtiCounter}';
+    final issuedAt = DateTime.fromMillisecondsSinceEpoch(
+      now.millisecondsSinceEpoch ~/ 1000 * 1000,
+      isUtc: true,
+    );
+    final expiresAt = issuedAt.add(lifetime);
+    return _Issued(
+      CredentialInfo(
+        slot: slot,
+        credentialType: type,
+        jti: jti,
+        issuedAt: issuedAt,
+        expiresAt: expiresAt,
+        status: 'valid',
+      ),
+      TestIssuer.issue(
+        holderJwk: holderJwk!,
+        claims: claims,
+        jti: jti,
+        issuedAt: issuedAt,
+        expiresAt: expiresAt,
+        statusIndex: _jtiCounter,
+      ),
+    );
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> jwks() async {
+    jwksCalls++;
+    if (jwksFailure != null) throw jwksFailure!;
+    return [TestIssuer.publicJwk];
+  }
+
   static Map<String, Object?> _json(String part) => (jsonDecode(
     utf8.decode(base64Url.decode(base64Url.normalize(part))),
   ) as Map).cast();
 }
 
-/// Browser, API and session store of one test.
+/// Browser, API, Keystore, stores and clock of one test.
 class TestBackend {
+  TestBackend({FakeAndroid? android}) : android = android ?? FakeAndroid();
+  final FakeAndroid android;
+  // Local time, so "Updated today, 09:42" reads the same in every time zone.
+  final clock = FixedClock(DateTime(2027, 1, 10, 9, 42));
   final browser = FakeBrowser();
-  late final api = FakeIssuerApi(browser);
+  late final api = FakeIssuerApi(browser, clock);
   final store = MemorySessionStore();
+  final credentials = MemoryCredentialStore();
 }
