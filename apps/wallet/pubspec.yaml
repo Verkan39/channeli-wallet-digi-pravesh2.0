@@ -15,6 +15,10 @@ dependencies:
   # Shared credential formats and verification (also used by Digi Pravesh 2.0).
   credential_core:
     path: ../../packages/credential_core
+  flutter_web_auth_2: ^6.1.0
+  flutter_secure_storage: ^11.2.0
+  http: ^1.7.0
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:

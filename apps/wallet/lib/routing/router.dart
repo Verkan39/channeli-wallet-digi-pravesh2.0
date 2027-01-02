@@ -2,8 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../auth/auth_controller.dart';
 import '../config/app_config.dart';
 import '../dev/key_check_screen.dart';
+import '../dev/preview_mode.dart';
 import '../dev/screen_gallery.dart';
 import '../screens/account.dart';
 import '../screens/home.dart';
@@ -11,18 +13,59 @@ import '../screens/onboarding.dart';
 import '../screens/share.dart';
 import 'routes.dart';
 
+// The "wallet moved" dialog is shown over sign-in after the session ended.
+const _signedOutRoutes = {Routes.signIn, Routes.moved};
+const _setUpRoutes = {Routes.setUp};
+
+/// Where the app may be, given the sign-in state:
+///
+/// - no session → sign-in;
+/// - signed in, this phone not linked yet → set-up;
+/// - signed in and linked → the wallet (sign-in and set-up are skipped).
+String? authRedirect(AuthState auth, String location, {required bool preview}) {
+  if (preview) return location == Routes.start ? Routes.signIn : null;
+  return switch (auth) {
+    AuthRestoring() => location == Routes.start ? null : Routes.start,
+    SignedOut() => _signedOutRoutes.contains(location) ? null : Routes.signIn,
+    SignedIn(linked: false) =>
+      _setUpRoutes.contains(location) ? null : Routes.setUp,
+    SignedIn() =>
+      location == Routes.start ||
+              _signedOutRoutes.contains(location) ||
+              _setUpRoutes.contains(location)
+          ? Routes.wallet
+          : null,
+  };
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
   final config = ref.watch(appConfigProvider);
+  final preview = ref.watch(previewModeProvider);
+  final refresh = ValueNotifier(0);
+  ref
+    ..listen(authControllerProvider, (_, _) => refresh.value++)
+    ..onDispose(refresh.dispose);
+  if (!config.isStage) preview.value = false;
   final router = GoRouter(
-    initialLocation: Routes.signIn,
-    // W3 adds: no session → sign-in; signed in but no key → set-up.
+    initialLocation: Routes.start,
+    refreshListenable: Listenable.merge([refresh, preview]),
     redirect: (context, state) {
-      if (state.matchedLocation.startsWith('/dev/') && !config.isStage) {
-        return Routes.signIn;
+      final location = state.matchedLocation;
+      if (location.startsWith('/dev/')) {
+        // The gallery and key check are for stage builds only, signed in or not.
+        return config.isStage ? null : Routes.signIn;
       }
-      return null;
+      return authRedirect(
+        ref.read(authControllerProvider),
+        location,
+        preview: config.isStage && preview.value,
+      );
     },
     routes: [
+      GoRoute(
+        path: Routes.start,
+        builder: (context, state) => const Scaffold(),
+      ),
       GoRoute(
         path: Routes.signIn,
         builder: (context, state) => const SignInScreen(),

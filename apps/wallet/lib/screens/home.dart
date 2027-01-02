@@ -1,6 +1,10 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../auth/auth_controller.dart';
+import '../auth/sign_in.dart';
+import '../dev/preview_mode.dart';
 import '../dev/sample_data.dart';
 import '../routing/routes.dart';
 import '../theme/app_colors.dart';
@@ -8,14 +12,60 @@ import '../widgets/common.dart';
 
 /// Screen 3 (and screen 8 when [cantRenew] is set). W4 replaces the sample
 /// cards with synced credentials.
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key, this.cantRenew = false});
 
   /// Screen 8: a card expires soon and syncing keeps failing.
   final bool cantRenew;
 
   @override
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  // Coming back to the app checks again whether renewals need a sign-in.
+  late final _lifecycle = AppLifecycleListener(
+    onResume: () => ref.read(authControllerProvider.notifier).refreshMe(),
+  );
+  bool _signingIn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle;
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  /// Signs in again; the router then re-links this phone (one fingerprint).
+  Future<void> _signInAgain() async {
+    setState(() => _signingIn = true);
+    try {
+      await ref.read(authControllerProvider.notifier).signIn();
+    } on SignInException catch (e) {
+      if (mounted && e.problem != SignInProblem.cancelled) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.problem.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _signingIn = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final cantRenew = widget.cantRenew;
+    final auth = ref.watch(authControllerProvider);
+    final preview = ref.watch(previewModeProvider).value;
+    final me = auth is SignedIn ? auth.me : null;
+    final firstName = preview
+        ? sampleHolderName
+        : me?.name?.trim().split(RegExp(r'\s+')).first;
+    final signInRequired = auth is SignedIn && auth.signInRequired;
     return Scaffold(
       appBar: AppBar(title: const Text('Wallet')),
       body: ListView(
@@ -24,7 +74,9 @@ class HomeScreen extends StatelessWidget {
           Semantics(
             header: true,
             child: Text(
-              'Hello, $sampleHolderName',
+              firstName == null || firstName.isEmpty
+                  ? 'Hello'
+                  : 'Hello, $firstName',
               style: Theme.of(context).textTheme.headlineSmall
                   ?.copyWith(fontWeight: FontWeight.w500),
             ),
@@ -34,6 +86,22 @@ class HomeScreen extends StatelessWidget {
             cantRenew ? 'Last updated 3 days ago' : 'Updated today, 09:42',
             style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
           ),
+          if (signInRequired) ...[
+            const SizedBox(height: 12),
+            const InfoBanner(
+              title: 'Sign in again to keep your credentials up to date',
+              body:
+                  'Your credentials still work until they expire. Signing in '
+                  'lets them renew.',
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: _signingIn ? null : _signInAgain,
+                child: Text(_signingIn ? 'Signing in…' : 'Sign in'),
+              ),
+            ),
+          ],
           if (cantRenew) ...[
             const SizedBox(height: 12),
             const InfoBanner(

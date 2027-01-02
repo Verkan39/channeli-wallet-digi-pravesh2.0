@@ -43,6 +43,50 @@ flutter build apk --flavor prod --release \
   --dart-define=BACKEND_URL=https://wallet.example.org
 ```
 
+## Sign-in and set-up
+
+1. **Sign in** (screen 1): the app opens the backend's `/auth/wallet/start`
+   in a Chrome Custom Tab (never a WebView) with PKCE S256 and a random
+   `state`. The backend identifies the person (Channel i OAuth, or the seeded
+   picker in development) and redirects to `ciwallet://auth/callback`. The app
+   accepts only that exact address with its own `state`, then exchanges the
+   one-time code for a 30-day session, kept in `flutter_secure_storage`
+   (encrypted with a Keystore key; app backups are off).
+2. **Set up** (screen 2): if another phone holds the wallet, the app asks
+   before making anything ("Move wallet to this phone"). It then gets a
+   challenge, creates the Keystore key with that challenge as the attestation
+   challenge, signs the `enrol+jwt` proof through Android's fingerprint / PIN
+   prompt, and enrols with the attestation chain.
+3. **Signing in again** on the same phone re-links the key it enrolled
+   before: one fingerprint, no new key, no attestation. A key that never
+   finished enrolling, or that the server revoked, is deleted and replaced.
+
+Afterwards the app checks `/api/me` at launch and when it comes back to the
+foreground. `sign_in_required` shows a calm "Sign in again" banner (the
+credentials still work until they expire); a `401 session_ended` signs out,
+and when the wallet moved to another phone (or an admin removed this one) the
+device key is deleted too and screen 10 says when it happened.
+
+Stage builds have a screen gallery ("All screens") that previews every screen
+with sample data without signing in; a real sign-in ends the preview.
+
+### Trying it end to end
+
+With the phone plugged in and the backend running on this computer
+(`backend/README.md`):
+
+```bash
+adb reverse tcp:8000 tcp:8000      # the phone's localhost:8000 is this computer
+cd apps/wallet && flutter run --flavor stage
+```
+
+With the backend's default `AUTH_PROVIDER=seeded`, the browser shows the
+seeded test picker. With `AUTH_PROVIDER=channeli` (see "Signing in with
+Channel i" in `backend/README.md`) it is the real channeli.in sign-in, which
+returns to `http://localhost:8000/auth/channeli/callback`, the registered
+redirect URI, and so also reaches this computer through `adb reverse`. The
+Django admin then shows the phone under Devices with its attestation result.
+
 ## Checks (also run in CI)
 
 ```bash
@@ -52,7 +96,10 @@ flutter test
 ```
 
 The tests cover the configuration rules, WCAG AA contrast for every text
-colour, navigation through all screens, Android's tap-target, label and
+colour, sign-in and set-up against a fake backend and Keystore (PKCE and
+`state` checks, moving from another phone, the move guards, re-linking,
+ended sessions), the HTTP client's error handling, navigation through all
+screens, Android's tap-target, label and
 contrast guidelines on each screen, and the key encoding with hand-made edge
 cases (leading zero bytes, sign bytes, malformed DER). `integration_test/`
 needs a phone, so it is not run in CI.
@@ -109,6 +156,8 @@ lib/
   screens/                the wireframe screens (1–11)
   widgets/                shared pieces: field groups, status chips, banners
   keys/                   device key: Keystore channel, encoding rules, signer
+  api/                    the issuer backend's wallet API (backend/API.md)
+  auth/                   sign-in (PKCE, Custom Tabs), session storage, set-up, sign-in state
   dev/                    sample data, the stage-only screen list and Key check
 ```
 

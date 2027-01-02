@@ -26,6 +26,20 @@ class FakeAndroid {
   Uint8List? spkiOverride;
   final calls = <MethodCall>[];
 
+  /// Like the Keystore: a new key each time, replacing any old one.
+  Map<String, Object?> _create() {
+    key = TestP256Key();
+    hasKey = true;
+    return details;
+  }
+
+  Object? _delete() {
+    hasKey = false;
+    return null;
+  }
+
+  int count(String method) => calls.where((c) => c.method == method).length;
+
   Future<Object?> _handle(MethodCall call) async {
     calls.add(call);
     if (failWith != null) {
@@ -38,12 +52,13 @@ class FakeAndroid {
         'canAuthenticate': true,
         'hasStrongBox': false,
       },
-      'createKey' || 'details' => details,
+      'createKey' => _create(),
+      'details' => details,
       'hasKey' => hasKey,
       'publicKey' => spkiOverride ?? key.spki,
       'attestationChain' => [Uint8List(8), Uint8List(8), Uint8List(8)],
       'sign' => key.signDer(args['data'] as Uint8List),
-      'deleteKey' => null,
+      'deleteKey' => _delete(),
       _ => throw MissingPluginException(),
     };
   }

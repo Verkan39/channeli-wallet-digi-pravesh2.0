@@ -1,12 +1,16 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'preview_mode.dart';
 import '../routing/routes.dart';
 import '../widgets/common.dart';
 
 /// Stage builds only: every wireframe screen in one list, so the whole flow
-/// can be checked on a phone before the real features exist.
-class ScreenGallery extends StatelessWidget {
+/// can be checked on a phone before the real features exist. Opening a screen
+/// from here turns on preview mode, which skips the sign-in rules until the
+/// next real sign-in.
+class ScreenGallery extends ConsumerWidget {
   const ScreenGallery({super.key});
 
   static const _screens = [
@@ -25,13 +29,16 @@ class ScreenGallery extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       appBar: AppBar(title: const Text('All screens')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text('Placeholders for W1. Tap a screen to open it.'),
+          const Text(
+            'Tap a screen to preview it with sample data. Signing in for '
+            'real ends the preview.',
+          ),
           const SizedBox(height: 12),
           FieldGroup(
             children: [
@@ -52,7 +59,10 @@ class ScreenGallery extends StatelessWidget {
                   leading: SizedBox(width: 28, child: Text(n)),
                   title: Text(name),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.push(route),
+                  onTap: () {
+                    ref.read(previewModeProvider).value = true;
+                    context.push(route);
+                  },
                 ),
             ],
           ),

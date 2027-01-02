@@ -1,5 +1,7 @@
 /// Every path in the app, so screens never hard-code strings.
 abstract final class Routes {
+  /// Blank while the stored session is read at launch.
+  static const start = '/';
   static const signIn = '/sign-in';
   static const setUp = '/set-up';
   static const moved = '/moved';

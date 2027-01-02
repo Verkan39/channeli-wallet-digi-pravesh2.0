@@ -1,10 +1,14 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../auth/auth_controller.dart';
+import '../dev/preview_mode.dart';
 import '../dev/sample_data.dart';
 import '../routing/routes.dart';
 import '../theme/app_colors.dart';
 import '../widgets/common.dart';
+import '../widgets/dates.dart';
 
 /// Screen 11: what was shared, kept only on this phone (W5 records it).
 class HistoryScreen extends StatelessWidget {
@@ -69,26 +73,49 @@ class HistoryScreen extends StatelessWidget {
 }
 
 /// Screen 9. W6 fills in the real device and key details.
-class ProfileScreen extends StatelessWidget {
+class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
 
   @override
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  bool _signingOut = false;
+
+  Future<void> _signOut() async {
+    if (ref.read(previewModeProvider).value) {
+      context.go(Routes.signIn);
+      return;
+    }
+    setState(() => _signingOut = true);
+    // W6 also deletes credentials and history from this phone.
+    await ref.read(authControllerProvider.notifier).signOut();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final auth = ref.watch(authControllerProvider);
+    final preview = ref.watch(previewModeProvider).value;
+    final me = auth is SignedIn ? auth.me : null;
+    final name = preview ? 'Aarav Sharma' : (me?.name ?? '—');
+    final account = preview ? '24123001' : (me?.account ?? '—');
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
       body: ListView(
         padding: const EdgeInsets.all(16),
-        children: const [
-          SectionLabel('Account'),
+        children: [
+          const SectionLabel('Account'),
           FieldGroup(
             children: [
-              FieldRow('Name', 'Aarav Sharma'),
-              FieldRow('Channel i account', '24123001'),
+              FieldRow('Name', name),
+              FieldRow('Channel i account', account),
             ],
           ),
-          SizedBox(height: 8),
-          SectionLabel('This phone'),
-          FieldGroup(
+          const SizedBox(height: 8),
+          const SectionLabel('This phone'),
+          // W6 fills these from the device and the last sync.
+          const FieldGroup(
             children: [
               FieldRow('Device', 'moto g45 5G'),
               FieldRow('Key protection', 'Hardware-backed'),
@@ -100,9 +127,8 @@ class ProfileScreen extends StatelessWidget {
       bottomNavigationBar: BottomActions(
         children: [
           OutlinedButton(
-            // W6: ends the session and deletes credentials and history.
-            onPressed: () => context.go(Routes.signIn),
-            child: const Text('Sign out'),
+            onPressed: _signingOut ? null : _signOut,
+            child: Text(_signingOut ? 'Signing out…' : 'Sign out'),
           ),
           const Text(
             'Signing out removes your credentials and sharing history from '
@@ -117,28 +143,40 @@ class ProfileScreen extends StatelessWidget {
 }
 
 /// Screen 10: shown on the old phone after the wallet moved (backend
-/// `401 session_ended`, reason `device_replaced`). W4 deletes local data
-/// before showing it.
-class MovedScreen extends StatelessWidget {
+/// `401 session_ended`, reason `device_replaced`). The key is already
+/// deleted by then; W4 also deletes the credentials.
+class MovedScreen extends ConsumerWidget {
   const MovedScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authControllerProvider);
+    final endedAt = auth is SignedOut ? auth.ended?.endedAt : null;
+    final when = endedAt == null
+        ? (ref.watch(previewModeProvider).value
+              ? 'On 2 Jan at 14:05'
+              : 'Recently')
+        : 'On ${formatDateTime(endedAt)}';
+    void close() {
+      ref.read(authControllerProvider.notifier).acknowledgeEnded();
+      context.go(Routes.signIn);
+    }
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Center(
         child: AlertDialog(
           title: const Text('Your wallet moved to another phone'),
-          content: const Column(
+          content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'On 2 Jan at 14:05 your wallet was set up on another phone, '
-                'so it no longer works here.',
+                '$when your wallet was set up on another phone, so it no '
+                'longer works here.',
               ),
-              SizedBox(height: 12),
-              Text(
+              const SizedBox(height: 12),
+              const Text(
                 'If this wasn’t you, change your Channel i password now and '
                 'contact the admin.',
                 style: TextStyle(fontWeight: FontWeight.w700),
@@ -146,12 +184,16 @@ class MovedScreen extends StatelessWidget {
             ],
           ),
           actions: [
+            TextButton(onPressed: close, child: const Text('OK')),
             TextButton(
-              onPressed: () => context.go(Routes.signIn),
-              child: const Text('OK'),
-            ),
-            TextButton(
-              onPressed: () => context.go(Routes.signIn),
+              onPressed: () {
+                close();
+                // Errors show on the sign-in screen's next attempt.
+                ref
+                    .read(authControllerProvider.notifier)
+                    .signIn()
+                    .catchError((Object _) {});
+              },
               child: const Text('Sign in again'),
             ),
           ],
