@@ -1,4 +1,5 @@
 import pytest
+from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
 
 from issuer.datasource import demo_data
@@ -81,5 +82,9 @@ class TestSeededDataSource:
         settings.DATA_SOURCE = "seeded"
         assert isinstance(get_data_source(), SeededDataSource)
         settings.DATA_SOURCE = "channeli"
-        with pytest.raises(NotImplementedError):
+        from issuer.datasource.channeli import ChanneliDataSource
+
+        assert isinstance(get_data_source(), ChanneliDataSource)
+        settings.DATA_SOURCE = "nope"
+        with pytest.raises(ImproperlyConfigured):
             get_data_source()

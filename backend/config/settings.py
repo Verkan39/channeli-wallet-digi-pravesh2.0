@@ -150,7 +150,8 @@ MEDIA_ROOT = Path(env.str("MEDIA_ROOT", default=str(BASE_DIR / "media")))
 # Issuer.
 ISSUER_ID = env.str("ISSUER_ID", default="http://localhost:8000")
 # Where person attributes come from: "seeded" (the local mirror of Channel i's
-# kernel models) or, later, "channeli" (Omniport OAuth).
+# kernel models) or "channeli" (read through Channel i OAuth at sign-in and
+# renewal; needs AUTH_PROVIDER=channeli).
 DATA_SOURCE = env.str("DATA_SOURCE", default="seeded")
 CREDENTIAL_LIFETIME_DAYS = env.int("CREDENTIAL_LIFETIME_DAYS", default=30)
 # A credential is reissued on sync once it is this close to expiry.
@@ -195,7 +196,7 @@ LOCAL_SIGNING_KEY_DIR = Path(
 ).expanduser()
 
 # Wallet sign-in.
-# "seeded": a development picker of seeded people; "omniport" arrives later.
+# "seeded": a development picker of seeded people; "channeli": Channel i OAuth.
 AUTH_PROVIDER = env.str("AUTH_PROVIDER", default="seeded")
 # The seeded picker is refused with DEBUG off unless this is set on purpose,
 # for example on a demo server running seeded data.
@@ -206,6 +207,28 @@ WALLET_REDIRECT_URIS = env.list(
 )
 WALLET_SESSION_DAYS = env.int("WALLET_SESSION_DAYS", default=30)
 LOGIN_CODE_TTL_SECONDS = env.int("LOGIN_CODE_TTL_SECONDS", default=60)
+
+# Channel i OAuth (AUTH_PROVIDER=channeli). The app is registered at
+# channeli.in/developer as a confidential client; the redirect URI must match
+# the registered one exactly.
+CHANNELI_BASE_URL = env.str("CHANNELI_BASE_URL", default="https://channeli.in")
+CHANNELI_CLIENT_ID = env.str("CHANNELI_CLIENT_ID", default="")
+CHANNELI_CLIENT_SECRET = env.str("CHANNELI_CLIENT_SECRET", default="")
+CHANNELI_REDIRECT_URI = env.str(
+    "CHANNELI_REDIRECT_URI", default=f"{ISSUER_ID}/auth/channeli/callback"
+)
+CHANNELI_TIMEOUT_SECONDS = env.float("CHANNELI_TIMEOUT_SECONDS", default=10)
+# Credentials are issued only from data read within this many hours; older
+# data is read again first (in practice: at renewal).
+CHANNELI_DATA_MAX_AGE_HOURS = env.int("CHANNELI_DATA_MAX_AGE_HOURS", default=24)
+CHANNELI_PHOTO_MAX_BYTES = env.int("CHANNELI_PHOTO_MAX_BYTES", default=5 * 1024 * 1024)
+# Logs the names (never values) of the fields Channel i returns, to check the
+# mapping once against a real account. Leave off.
+CHANNELI_LOG_FIELD_NAMES = env.bool("CHANNELI_LOG_FIELD_NAMES", default=False)
+# Fernet key(s) encrypting stored Channel i tokens and data; comma-separated,
+# newest first. Generate one with (see README):
+#   from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())
+TOKEN_ENCRYPTION_KEY = env.str("TOKEN_ENCRYPTION_KEY", default="")
 
 # Device enrolment.
 ENROLMENT_CHALLENGE_TTL_SECONDS = env.int(

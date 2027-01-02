@@ -5,6 +5,7 @@ from . import views
 browser_urlpatterns = [
     path("auth/wallet/start", views.wallet_start, name="wallet-start"),
     path("auth/wallet/seeded", views.seeded_login, name="wallet-seeded-login"),
+    path("auth/channeli/callback", views.channeli_callback, name="channeli-callback"),
 ]
 
 api_urlpatterns = [

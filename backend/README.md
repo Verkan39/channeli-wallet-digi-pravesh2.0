@@ -42,9 +42,9 @@ production the private key stays in AWS KMS instead (milestone M7).
 
 ### Demo data
 
-Until Channel i OAuth is connected, person data comes from a seeded mirror of
-Channel i's kernel models (`DATA_SOURCE=seeded`). Load the fictional demo
-people:
+For development and CI, person data comes from a seeded mirror of Channel i's
+kernel models (`DATA_SOURCE=seeded`); real Channel i sign-in is described in
+"Signing in with Channel i" below. Load the fictional demo people:
 
 ```sh
 uv run python manage.py seed_demo          # safe to rerun; --reset starts over
@@ -111,7 +111,7 @@ Full request, response, and error details are in [API.md](API.md).
 |---|---|
 | `GET /.well-known/jwks.json` | Published issuer keys. |
 | `GET /healthz` | Database and Redis status. |
-| `GET /auth/wallet/start`, `/auth/wallet/seeded` | Wallet sign-in in the system browser (PKCE); seeded picker in seeded mode. |
+| `GET /auth/wallet/start`, `/auth/wallet/seeded`, `/auth/channeli/callback` | Wallet sign-in in the system browser (PKCE): seeded picker, or Channel i OAuth. |
 | `POST /api/auth/token`, `POST /api/auth/logout` | Exchange the one-time code for a wallet session; end it. |
 | `POST /api/devices/challenge`, `POST /api/devices/enrol`, `GET /api/devices` | Enrol the phone's device key with a proof of possession and Android key attestation; list devices. |
 | `POST /api/credentials/sync`, `GET /api/me` | Issue, renew, and retire the person's credentials for their device; the wallet home screen. |
@@ -144,6 +144,47 @@ http://localhost:8000/auth/wallet/start?code_challenge=E9Melhoa2OwvFrEMTJguCHaoe
 
 After choosing a person the browser tries to open `ciwallet://auth/callback?code=…`;
 on a phone with the wallet installed that returns to the app.
+
+### Signing in with Channel i
+
+The wallet is registered on Channel i (channeli.in/developer) as a
+confidential OAuth client with the redirect URI
+`http://localhost:8000/auth/channeli/callback`. To use it, put these in
+`.env` (never commit them):
+
+```sh
+AUTH_PROVIDER=channeli
+DATA_SOURCE=channeli
+CHANNELI_CLIENT_ID=<from the developer page>
+CHANNELI_CLIENT_SECRET=<from the developer page>
+TOKEN_ENCRYPTION_KEY=<uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())">
+```
+
+`manage.py check` reports anything missing. A phone reaches this server with
+`adb reverse tcp:8000 tcp:8000`, so the redirect to `localhost` lands here.
+
+How it works:
+
+- Sign-in: the browser goes to channeli.in; `/auth/channeli/callback` checks
+  the single-use `state`, exchanges the code with the client secret, reads
+  the person's data and display picture, and stores Channel i's tokens and a
+  snapshot of the data, all encrypted with `TOKEN_ENCRYPTION_KEY`.
+- Between renewals, syncs and the daily check use the snapshot and never
+  contact Channel i.
+- At renewal (a credential due from data older than 24 hours) the server uses
+  the refresh token once, stores the new one Channel i returns (committed
+  before anything else happens, so it cannot be lost), and issues from the
+  fresh data.
+- If Channel i refuses the refresh token, nothing is issued from old data,
+  current credentials keep working until they expire, and sync and
+  `/api/me` answer `sign_in_required: true` until the person signs in again.
+- Signing out revokes the grant at Channel i.
+
+To check the field mapping once against a real account, set
+`CHANNELI_LOG_FIELD_NAMES=True`: the log lists the names (never the values)
+of the fields Channel i returns. To rotate `TOKEN_ENCRYPTION_KEY`, put the new
+key first (`new,old`), run `manage.py rotate_channeli_encryption`, then drop
+the old key.
 
 ### Attestation
 
@@ -202,7 +243,8 @@ of expiry. Revocation happens automatically:
 |---|---|---|
 | The person's data for a slot changed | the old one (a new one is issued) | kept |
 | No longer eligible for one slot | that one | kept |
-| Eligible for nothing (graduated, left) | all | revoked |
+| Lost every credential (graduated, left) | all | revoked |
+| Never eligible for any | none | kept (signed in, no credentials) |
 | Device revoked by an admin | all on that device | revoked |
 | Wallet moved to a new phone | all on the old phone | revoked, except the new phone's |
 | Admin revokes a credential | that one | kept |
@@ -265,12 +307,18 @@ All settings come from environment variables (see `.env.example`).
 | `DATABASE_URL` | Any Postgres URL. A managed database later only needs this changed (add `?sslmode=require`). |
 | `REDIS_URL` | Celery broker and result backend. |
 | `ISSUER_ID` | The issuer identifier used as the credential `iss`. |
-| `DATA_SOURCE` | `seeded` (default). `channeli` arrives with Omniport OAuth. |
+| `DATA_SOURCE` | `seeded` (default) or `channeli` (needs `AUTH_PROVIDER=channeli`). |
 | `CREDENTIAL_LIFETIME_DAYS` | Credential validity (default 30). |
 | `MEDIA_ROOT` | Uploaded files such as seeded display pictures (git-ignored). |
 | `LOCAL_SIGNING_KEY_DIR` | Directory of development key files; keys are referenced by file name. |
 | `JWKS_CACHE_SECONDS` | JWKS `Cache-Control` max-age (default 300). |
-| `AUTH_PROVIDER` | `seeded` (default); `omniport` arrives with Channel i OAuth. |
+| `AUTH_PROVIDER` | `seeded` (default) or `channeli`. |
+| `CHANNELI_CLIENT_ID`, `CHANNELI_CLIENT_SECRET` | The registered Channel i app (confidential client). Secret: environment only. |
+| `CHANNELI_BASE_URL`, `CHANNELI_REDIRECT_URI` | `https://channeli.in` and `<ISSUER_ID>/auth/channeli/callback`; the redirect URI must match the registered one exactly. |
+| `TOKEN_ENCRYPTION_KEY` | Fernet key(s), newest first, encrypting stored Channel i tokens, data and photos. |
+| `CHANNELI_DATA_MAX_AGE_HOURS` | Issue only from Channel i data read within this many hours (24); older data is read again first. |
+| `CHANNELI_TIMEOUT_SECONDS`, `CHANNELI_PHOTO_MAX_BYTES` | Request timeout (10 s) and largest display picture accepted (5 MB). |
+| `CHANNELI_LOG_FIELD_NAMES` | Log the names of returned fields once, to check the mapping (off). |
 | `ENABLE_SEEDED_LOGIN` | Allow the seeded picker with `DEBUG` off (demo servers only). |
 | `WALLET_REDIRECT_URIS` | Exact app redirect URIs allowed after sign-in (default `ciwallet://auth/callback`). |
 | `WALLET_SESSION_DAYS` | Wallet session lifetime (default 30, not extended by use). |

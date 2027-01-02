@@ -7,11 +7,18 @@ source and the eligibility rules) with the ones they hold, and:
   CREDENTIAL_RENEWAL_DAYS, or one the wallet reports it no longer holds;
 - revokes and reissues when the slot's data changed (claims MAC differs);
 - revokes credentials for slots the person no longer qualifies for;
-- revokes the person's sessions when they qualify for nothing at all;
+- revokes the person's sessions when they lose their last credential (someone
+  who never qualified stays signed in with no credentials);
 - revokes credentials still bound to a device that is no longer active.
 
 Issuing needs the person's enrolled device, so the daily eligibility check
 runs it with `enrollment=None` and only revokes.
+
+Issuing also needs fresh data (`DataSource.is_fresh`). For Channel i the data
+is a snapshot read at sign-in; `refresh_if_issuing` reads Channel i again, with
+the stored refresh token, only when a credential is about to be issued from an
+old snapshot. If that is not possible, nothing is issued and credentials
+already held stay valid until they expire.
 """
 
 from __future__ import annotations
@@ -26,7 +33,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from issuer.datasource.base import get_data_source
+from issuer.datasource.base import SignInRequired, get_data_source
 from issuer.devices.models import HolderKeyEnrollment
 from issuer.identity.models import Person, WalletSession
 from issuer.signing.models import IssuerSigningKey
@@ -65,6 +72,8 @@ class ReconcileResult:
     # The newest usable credential per slot after reconciling.
     current: dict[str, Credential] = field(default_factory=dict)
     sessions_revoked: bool = False
+    # A credential was due but the data was too old to issue it.
+    issuing_deferred: bool = False
 
 
 def reconcile(
@@ -115,6 +124,7 @@ def reconcile(
 
     renewal = timedelta(days=settings.CREDENTIAL_RENEWAL_DAYS)
     issuer: tuple[Signer, IssuerSigningKey] | None = None
+    fresh: bool | None = None  # asked only if something is due
     for slot, draft in desired.items():
         mac = claims_mac(draft)
         credentials = by_slot.get(slot, [])
@@ -128,6 +138,13 @@ def reconcile(
             or (held is not None and latest.jti not in held)
         )
         if needs_new and enrollment is not None:
+            if fresh is None:
+                fresh = get_data_source().is_fresh(person.channel_i_subject, now)
+            if not fresh:
+                result.issuing_deferred = True
+                if latest is not None:
+                    result.current[slot] = latest
+                continue
             issuer = issuer or _active_issuer()
             issued = _issue(person, enrollment, draft, mac, issuer, now)
             result.issued.append(issued)
@@ -135,9 +152,77 @@ def reconcile(
         elif latest is not None:
             result.current[slot] = latest
 
-    if not desired and revoke_sessions(person, WalletSession.RevokeReason.NOT_ELIGIBLE):
+    # Losing the last credential ends the person's sessions. Someone who was
+    # never eligible (no usable credentials to lose) stays signed in and
+    # simply has none.
+    if (
+        not desired
+        and usable
+        and revoke_sessions(person, WalletSession.RevokeReason.NOT_ELIGIBLE)
+    ):
         result.sessions_revoked = True
     return result
+
+
+def issuance_due(
+    person: Person,
+    *,
+    enrollment: HolderKeyEnrollment,
+    held: set[str] | None,
+    now: datetime,
+) -> bool:
+    """Read-only: whether reconciling now would issue at least one credential."""
+    attributes = get_data_source().get_person(person.channel_i_subject)
+    if attributes is None:
+        return False
+    renewal = timedelta(days=settings.CREDENTIAL_RENEWAL_DAYS)
+    latest: dict[str, Credential] = {}
+    for credential in Credential.objects.filter(
+        person=person,
+        enrollment=enrollment,
+        revocation__isnull=True,
+        expires_at__gt=now,
+    ).order_by("issued_at"):
+        latest[credential.slot] = credential
+    for draft in credentials_for(attributes):
+        current = latest.get(draft.slot)
+        if (
+            current is None
+            or current.claims_mac != claims_mac(draft)
+            or current.expires_at - now <= renewal
+            or (held is not None and current.jti not in held)
+        ):
+            return True
+    return False
+
+
+def refresh_if_issuing(
+    person: Person,
+    *,
+    enrollment: HolderKeyEnrollment,
+    held: set[str] | None,
+    now: datetime,
+) -> None:
+    """Reads the person's data again if a credential is about to be issued
+    from data that is not fresh. Call outside any transaction.
+
+    A refused Channel i grant is recorded by the data source (the person is
+    asked to sign in again) and otherwise ignored here: `reconcile` then
+    simply issues nothing. Raises DataSourceUnavailable if the data could not
+    be read for any other reason.
+    """
+    subject = person.channel_i_subject
+    try:
+        source = get_data_source()
+        if source.is_fresh(subject, now) or not issuance_due(
+            person, enrollment=enrollment, held=held, now=now
+        ):
+            return
+        source.refresh(subject, now)
+    except SignInRequired:
+        return
+    except Exception as exc:  # noqa: BLE001 - any failure means "unknown", as in reconcile
+        raise DataSourceUnavailable(str(exc)) from exc
 
 
 def _active_issuer() -> tuple[Signer, IssuerSigningKey]:

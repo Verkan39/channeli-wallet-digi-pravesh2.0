@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import hmac
+import logging
+import time
+
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, HttpResponse
@@ -11,15 +15,28 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from issuer.api import bad_request
-from issuer.datasource.base import get_data_source
+from issuer.datasource import channeli as channeli_source
+from issuer.datasource.base import SourceUnavailable, get_data_source
 
-from .login import LoginError, begin_login, complete_login, consume_login_code
+from . import channeli
+from .login import (
+    LoginError,
+    begin_login,
+    complete_login,
+    consume_login_code,
+    pending_login,
+)
 from .models import Person, WalletSession
 from .pkce import is_valid_challenge, verifier_matches
-from .providers import get_auth_provider, seeded_login_allowed
+from .providers import CHANNELI_STATE_KEY, get_auth_provider, seeded_login_allowed
 from .sessions import create_session, revoke_session
 
+logger = logging.getLogger(__name__)
+
 _MAX_STATE_LENGTH = 512
+# Channel i's authorisation code lives 60 seconds; the consent page can take
+# longer to fill in, so the state itself may be a few minutes old.
+_CHANNELI_STATE_SECONDS = 10 * 60
 _NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 
 
@@ -95,6 +112,71 @@ def seeded_login(request: HttpRequest) -> HttpResponse:
     return render(request, "identity/seeded_login.html", {"people": people})
 
 
+@require_GET
+def channeli_callback(request: HttpRequest) -> HttpResponse:
+    """Where Channel i sends the browser back after sign-in.
+
+    Order matters: the state is checked (and spent) before the code is, and
+    the code is exchanged only for a sign-in the wallet actually started.
+    """
+    if settings.AUTH_PROVIDER != "channeli":
+        return _error_page(request, 404, "Channel i sign-in is not enabled here.")
+    expected = request.session.pop(CHANNELI_STATE_KEY, None)
+    state = request.GET.get("state", "")
+    if (
+        not expected
+        or time.time() - expected["started_at"] > _CHANNELI_STATE_SECONDS
+        or not hmac.compare_digest(state.encode(), expected["state"].encode())
+    ):
+        return _error_page(
+            request,
+            400,
+            "This sign-in did not start here or has expired. Start again from "
+            "the Channel i Wallet app.",
+        )
+    if pending_login(request) is None:
+        return _error_page(
+            request, 400, "This sign-in has expired. Start again from the wallet."
+        )
+
+    error = request.GET.get("error")
+    if error == "access_denied":
+        return _error_page(
+            request,
+            403,
+            "You did not allow Channel i Wallet to read your Channel i details, "
+            "so it cannot make your credentials. Sign in again from the app "
+            "whenever you are ready.",
+        )
+    code = request.GET.get("code", "")
+    if error or not code or len(code) > _MAX_STATE_LENGTH:
+        return _error_page(request, 400, "Channel i did not complete the sign-in.")
+
+    try:
+        tokens = channeli.exchange_code(code)
+        attributes = channeli_source.read_person(tokens.access_token)
+    except channeli.GrantInvalid:
+        return _error_page(
+            request, 400, "This sign-in took too long. Start again from the wallet."
+        )
+    except (channeli.ChanneliUnavailable, SourceUnavailable) as exc:
+        logger.warning("Channel i sign-in failed: %s", exc)
+        return _error_page(
+            request,
+            503,
+            "Channel i is not responding right now. Try again in a few minutes.",
+        )
+
+    person, _ = Person.objects.get_or_create(channel_i_subject=attributes.subject)
+    channeli_source.save_sign_in(person, tokens, attributes)
+    try:
+        return complete_login(request, attributes.subject)
+    except LoginError:
+        return _error_page(
+            request, 400, "This sign-in has expired. Start again from the wallet."
+        )
+
+
 class _TokenRequest(serializers.Serializer):
     code = serializers.CharField(max_length=128)
     code_verifier = serializers.CharField(max_length=128)
@@ -145,4 +227,7 @@ class LogoutView(APIView):
 
     def post(self, request) -> Response:
         revoke_session(request.auth, WalletSession.RevokeReason.LOGOUT)
+        if settings.AUTH_PROVIDER == "channeli":
+            # Signing out also ends the Channel i grant this server holds.
+            channeli_source.forget_grant(request.user.person)
         return Response(status=status.HTTP_204_NO_CONTENT)

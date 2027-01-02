@@ -4,7 +4,8 @@
 |---------------------------------|----------------------|-----------------------|
 | Data changed                    | old one for the slot | kept                  |
 | No longer eligible for one slot | that one             | kept                  |
-| Eligible for nothing            | all                  | all revoked           |
+| Lost every credential           | all                  | all revoked           |
+| Never eligible for any          | none                 | kept (has none)       |
 | Device revoked (admin)          | all on the device    | all revoked           |
 | Wallet moved to a new phone     | all on the old phone | all but the new one's |
 | Admin revokes one credential    | that one             | kept                  |

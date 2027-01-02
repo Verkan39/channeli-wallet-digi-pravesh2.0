@@ -97,8 +97,18 @@ app ──► GET /auth/wallet/start ──► identify the person ──► 302
 app ──► POST /api/auth/token {code, code_verifier, redirect_uri} ──► {access_token}
 ```
 
-With `AUTH_PROVIDER=seeded`, the person is chosen on a seeded test page. The
-Omniport OAuth provider will replace only that step.
+With `AUTH_PROVIDER=seeded`, the person is chosen on a seeded test page. With
+`AUTH_PROVIDER=channeli`, the browser signs in on channeli.in:
+
+```
+/auth/wallet/start ──► 302 channeli.in/oauth/authorise/?client_id&response_type=code&redirect_uri&state
+channeli.in ──► 302 /auth/channeli/callback?code&state ──► 302 ciwallet://auth/callback?code&state
+```
+
+The server is a confidential Channel i client: it exchanges Channel i's code
+with its client secret (Channel i does not support PKCE), reads the person's
+data, and stores Channel i's tokens encrypted. The app never sees them; its
+own PKCE runs between the app and this server as before.
 
 ### `GET /auth/wallet/start` (browser)
 
@@ -112,6 +122,22 @@ Omniport OAuth provider will replace only that step.
 Responses: `302` to the provider's sign-in step, or an HTML error page: `400`
 for invalid parameters (an unknown `redirect_uri` is **never** redirected
 to), `403` when sign-in is disabled on the server.
+
+### `GET /auth/channeli/callback` (browser, Channel i mode only)
+
+Channel i's redirect URI (register it exactly, for example
+`http://localhost:8000/auth/channeli/callback`). Checks the single-use `state`
+this browser got at `/auth/wallet/start` before touching the code, exchanges
+the code, reads the user data and display picture, and finishes with the same
+`302 <redirect_uri>?code=…&state=…` as the seeded page.
+
+HTML error pages: `400` for a state this browser did not start (or older than
+10 minutes), an expired wallet sign-in, or a Channel i code that was already
+used or expired; `403` when the person declined consent
+(`error=access_denied`); `503` when Channel i cannot be reached.
+
+A person with no role that earns a credential can still sign in; they simply
+get no credentials.
 
 ### `GET, POST /auth/wallet/seeded` (browser, seeded mode only)
 
@@ -149,6 +175,8 @@ first attempt, so it cannot be retried after a wrong verifier.
 
 Wallet session. Revokes the session used for the request (`reason: logout`).
 `204`. The phone keeps its device key; after the next sign-in it re-links it.
+In Channel i mode the stored Channel i grant is also revoked (at Channel i)
+and deleted.
 
 ## Device enrolment
 
@@ -332,8 +360,20 @@ For each credential the person currently qualifies for, the backend:
 | `held` is present and lacks the newest one | issues it again |
 
 Credentials for slots the person no longer qualifies for are revoked
-(`no_longer_eligible`). If they qualify for nothing at all (for example after
-graduating), all their wallet sessions are also revoked.
+(`no_longer_eligible`). If that leaves them with nothing (for example after
+graduating), all their wallet sessions are also revoked. Someone who never
+qualified for anything stays signed in with no credentials.
+
+**When Channel i is read** (Channel i mode). Credentials are issued only from
+data read within `CHANNELI_DATA_MAX_AGE_HOURS` (24). Sign-in reads it, so the
+first sync issues at once. Later syncs use the stored snapshot and never
+contact Channel i, unless a credential is about to be issued (in practice, a
+renewal): then the server reads Channel i again with the stored refresh token,
+saves the new refresh token Channel i returns, and issues from the fresh data.
+Changes in Channel i (a new hostel, graduating) therefore take effect at the
+next renewal or sign-in. If Channel i refuses the refresh token, nothing is
+issued, credentials already held stay valid until they expire, and
+`sign_in_required` becomes `true` until the person signs in again.
 
 `200`, `Cache-Control: no-store`:
 
@@ -356,6 +396,9 @@ graduating), all their wallet sessions are also revoked.
   `credential_core`'s `IssuedCredentialVerifier` before storing it.
 - `delete`: held IDs the wallet should discard.
 - `active`: the newest usable credential per slot after this sync.
+- `sign_in_required`: `true` when renewals need the person to sign in with
+  Channel i again (always `false` with seeded data). The wallet shows a calm
+  prompt; the credentials in `active` still work until they expire.
 
 Slots are `student`, `residence`, and `facultyStaff:<role>` (a person who is
 both FacultyMember and NonTeachingStaff has two Faculty/Staff credentials).
@@ -365,7 +408,7 @@ Errors:
 | HTTP | `error` | When |
 |---|---|---|
 | 409 | `device_not_enrolled` | This session has no active device. Extra field `active_device`: the person's active phone (`{"id", "platform", "registered_at"}`) or `null`. If its `id` is this phone's own enrolment, re-link by enrolling the same key; otherwise another phone holds the wallet |
-| 503 | `data_source_unavailable` | The person's data could not be read; nothing was changed |
+| 503 | `data_source_unavailable` | The person's data could not be read (Channel i unreachable or rate-limited); nothing was changed, try again later |
 
 ### `GET /api/me`
 
@@ -376,6 +419,7 @@ Wallet session. The wallet home screen:
   "subject": "ciw-demo-aarav",
   "device": {"id": 7, "status": "active", "…": "as in /api/devices"},
   "other_device": null,
+  "sign_in_required": false,
   "credentials": [
     {"slot": "student", "credential_type": "student", "jti": "…",
      "issued_at": "…", "expires_at": "…", "status": "valid"}
@@ -386,6 +430,7 @@ Wallet session. The wallet home screen:
 `device` is this phone's active device (the one linked to this session), or
 `null`. `other_device` is `{"id", "platform", "registered_at"}` when the
 person's active device is a different phone, so a newly signed-in phone can
-offer to move the wallet. Each slot shows its newest
+offer to move the wallet. `sign_in_required` is as in sync, so the app can show
+the sign-in prompt when it opens. Each slot shows its newest
 credential; `status` is `valid`, `expiring_soon` (within 7 days of expiry),
 `expired`, or `revoked`.

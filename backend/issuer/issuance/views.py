@@ -7,13 +7,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from issuer.api import ApiError, conflict
+from issuer.datasource.base import get_data_source
 from issuer.devices.models import HolderKeyEnrollment
 from issuer.devices.services import device_summary
 from issuer.devices.views import device_json
 from issuer.identity.models import Person
 
 from .models import Credential
-from .service import DataSourceUnavailable, reconcile
+from .service import DataSourceUnavailable, reconcile, refresh_if_issuing
 
 _MAX_HELD = 50
 
@@ -52,6 +53,17 @@ class SyncView(APIView):
         held = set(reported) if reported is not None else None
         now = timezone.now()
 
+        try:
+            # Outside the transaction below: reading Channel i again rotates
+            # its refresh token, which must be committed whatever happens next.
+            phone = _this_phone(request.auth, request.user.person)
+            if phone is not None:
+                refresh_if_issuing(
+                    request.user.person, enrollment=phone, held=held, now=now
+                )
+        except DataSourceUnavailable as exc:
+            raise _data_source_unavailable() from exc
+
         with transaction.atomic():
             # Serialises concurrent syncs, so a slot is never issued twice.
             person = Person.objects.select_for_update().get(pk=request.user.person.pk)
@@ -68,11 +80,7 @@ class SyncView(APIView):
             try:
                 result = reconcile(person, enrollment=enrollment, held=held, now=now)
             except DataSourceUnavailable as exc:
-                raise ApiError(
-                    status.HTTP_503_SERVICE_UNAVAILABLE,
-                    "data_source_unavailable",
-                    "Your data could not be read right now; try again later.",
-                ) from exc
+                raise _data_source_unavailable() from exc
 
         current_ids = {c.jti for c in result.current.values()}
         return Response(
@@ -83,9 +91,23 @@ class SyncView(APIView):
                 ],
                 "delete": sorted(held - current_ids) if held is not None else [],
                 "active": [_summary(c, now) for c in result.current.values()],
+                "sign_in_required": _sign_in_required(person),
             },
             headers={"Cache-Control": "no-store"},
         )
+
+
+def _data_source_unavailable() -> ApiError:
+    return ApiError(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        "data_source_unavailable",
+        "Your data could not be read right now; try again later.",
+    )
+
+
+def _sign_in_required(person: Person) -> bool:
+    """True when credentials can only be renewed after signing in again."""
+    return get_data_source().sign_in_required(person.channel_i_subject)
 
 
 def _active_device(person) -> HolderKeyEnrollment | None:
@@ -128,5 +150,6 @@ class MeView(APIView):
                 "device": device_json(device) if device else None,
                 "other_device": device_summary(other) if other else None,
                 "credentials": [_summary(c, now) for c in latest.values()],
+                "sign_in_required": _sign_in_required(person),
             }
         )

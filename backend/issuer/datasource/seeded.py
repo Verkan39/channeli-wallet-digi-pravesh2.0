@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from .base import (
     PersonAttributes,
     ResidenceRecord,
@@ -41,6 +43,16 @@ class SeededDataSource:
 
     def list_subjects(self) -> list[tuple[str, str]]:
         return list(Person.objects.values_list("user_id", "full_name"))
+
+    # The seeded tables are local and always current.
+    def is_fresh(self, subject: str, now: datetime) -> bool:
+        return True
+
+    def refresh(self, subject: str, now: datetime) -> None:
+        return None
+
+    def sign_in_required(self, subject: str) -> bool:
+        return False
 
 
 def _student(person: Person) -> StudentRecord | None:

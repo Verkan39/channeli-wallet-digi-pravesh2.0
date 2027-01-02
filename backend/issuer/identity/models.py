@@ -64,3 +64,48 @@ class WalletSession(models.Model):
     def is_active(self, now=None) -> bool:
         now = now or timezone.now()
         return self.revoked_at is None and now < self.expires_at
+
+
+class ChanneliAccount(models.Model):
+    """A person's Channel i grant and the data last read with it.
+
+    Everything sensitive is encrypted with TOKEN_ENCRYPTION_KEY
+    (`token_crypto`). The snapshot is what the issuer works from between
+    renewals: Channel i is read at sign-in and again only when a credential is
+    about to be issued from a snapshot older than CHANNELI_DATA_MAX_AGE_HOURS.
+    """
+
+    person = models.OneToOneField(
+        Person, on_delete=models.CASCADE, related_name="channeli_account"
+    )
+    refresh_token = models.BinaryField(
+        null=True, help_text="Encrypted. Replaced on every refresh."
+    )
+    access_token = models.BinaryField(null=True, help_text="Encrypted.")
+    access_expires_at = models.DateTimeField(null=True, blank=True)
+    snapshot = models.BinaryField(
+        help_text="Encrypted person attributes from the last Channel i read."
+    )
+    photo = models.BinaryField(
+        null=True, help_text="Encrypted display picture from the last read."
+    )
+    fetched_at = models.DateTimeField(
+        help_text="When the snapshot was last read from Channel i."
+    )
+    sign_in_required_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Set when Channel i refused the stored grant; cleared by "
+        "the next sign-in.",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Channel i account"
+
+    def __str__(self) -> str:
+        return f"Channel i account of {self.person}"
+
+    @property
+    def has_grant(self) -> bool:
+        return self.refresh_token is not None
