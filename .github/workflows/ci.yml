@@ -23,6 +23,25 @@ jobs:
       - run: dart analyze
       - run: dart test
 
+  wallet:
+    name: wallet (Flutter)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/wallet
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          # Same version as local development; bump both together.
+          flutter-version: 3.50.3
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: flutter analyze
+      - run: flutter test
+
   backend:
     name: backend (Python)
     runs-on: ubuntu-latest
